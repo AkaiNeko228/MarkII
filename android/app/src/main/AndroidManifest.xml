@@ -43,6 +43,19 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- widget: lock screen (Android 4.2-4.4) and home screen; PC numbers, tap opens the Deck -->
+        <receiver
+            android:name=".LockWidget"
+            android:exported="true"
+            android:label="Mark II">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lock_widget_info" />
+        </receiver>
+
         <!-- Ajustes > Câmera: Android's own "disable camera" policy, nothing else -->
         <receiver
             android:name=".CameraAdmin"

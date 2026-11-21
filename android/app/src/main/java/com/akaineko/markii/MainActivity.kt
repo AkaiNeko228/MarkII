@@ -56,6 +56,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         pal = Themes.current(this)
         paintWindow()
+        applyOverLock()
+        openTabFrom(intent)
         if (token.isEmpty() && !solo) showConnect(null) else showPanel()
     }
 
@@ -109,6 +111,7 @@ class MainActivity : Activity() {
     private fun applyTheme(p: Palette) {
         pal = p
         paintWindow()
+        LockWidget.refresh(this)
         val pv = panel
         if (pv != null) showPanel(pv.snap) else showConnect(null)
     }
@@ -564,6 +567,23 @@ class MainActivity : Activity() {
         box.addView(row)
     }
 
+    private fun lockSection(box: LinearLayout) {
+        section(box, "Tela de bloqueio")
+        box.addView(android.widget.CheckBox(this).apply {
+            text = "Abrir o Mark II por cima da tela de bloqueio (sem desbloquear)"
+            setTextColor(pal.text)
+            Compat.tintCheck(this, pal.amber)
+            isChecked = prefs.getBoolean("over_lock", false)
+            setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean("over_lock", v).apply(); applyOverLock() }
+        })
+        note(box, "Com o app aberto, ligar a tela mostra o deck direto. Os botões funcionam sem desbloquear: deixe desmarcado se outras pessoas usam o tablet.", pal.dim)
+        if (android.os.Build.VERSION.SDK_INT < 21) {
+            note(box, "Widget do Mark II (números do PC, toque abre o deck): na tela de bloqueio, deslize para a direita até o \"+\" e escolha Mark II. Se o \"+\" não aparecer, ligue em Configurações → Segurança → Ativar widgets.")
+        } else {
+            note(box, "Widget do Mark II (números do PC, toque abre o deck): segure o dedo na tela inicial → Widgets → Mark II.")
+        }
+    }
+
     // ---- camera lock (device admin "disable-camera" policy: Android's own switch, no root)
     private val dpm get() = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
     private val admin get() = android.content.ComponentName(this, CameraAdmin::class.java)
@@ -611,8 +631,30 @@ class MainActivity : Activity() {
         }
     }
 
-    private companion object {
-        const val REQ_ADMIN = 7
+    companion object {
+        private const val REQ_ADMIN = 7
+        /** Intent extra: tab to open (the lock screen widget opens the Deck). */
+        const val EXTRA_TAB = "open_tab"
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openTabFrom(intent)
+    }
+
+    private fun openTabFrom(intent: android.content.Intent?) {
+        val t = intent?.getIntExtra(EXTRA_TAB, -1) ?: -1
+        if (t < 0) return
+        intent?.removeExtra(EXTRA_TAB)
+        tab = t
+        if (panel != null) selectTab(t)
+    }
+
+    /** "Abrir por cima da tela de bloqueio": the app shows without unlocking first. */
+    @Suppress("DEPRECATION")
+    private fun applyOverLock() {
+        val f = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+        if (prefs.getBoolean("over_lock", false)) window.addFlags(f) else window.clearFlags(f)
     }
 
     private fun fillList() {
@@ -750,6 +792,7 @@ class MainActivity : Activity() {
             kv(box, "Tema", themeName)
             box.addView(accentButton("Trocar tema", false).apply { setOnClickListener { pickTheme() } }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             cameraCheck(box)
+            lockSection(box)
             val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
             note(box, "Mark II para Android v$ver", pal.dim)
             return
@@ -803,6 +846,7 @@ class MainActivity : Activity() {
         check("Cada botão com a sua cor (desmarcado: todos na cor do tema)", "deck_colors", true)
         check("Vibrar ao tocar", "deck_haptics", true)
         cameraCheck(box)
+        lockSection(box)
         box.addView(accentButton("Usar sem PC", false).apply {
             setOnClickListener {
                 polling.set(false)
