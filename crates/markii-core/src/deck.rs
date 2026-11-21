@@ -296,6 +296,14 @@ pub fn parse_keys(s: &str) -> Result<Vec<u16>, String> {
             "," | "comma" => 0xBC,
             "-" | "minus" => 0xBD,
             "=" | "plus" => 0xBB,
+            // numeric keypad ("+" separates keys, so it has names here)
+            p if p.len() == 4 && p.starts_with("num") && p.as_bytes()[3].is_ascii_digit() => 0x60 + (p.as_bytes()[3] - b'0') as u16,
+            "num*" | "nummul" | "multiply" => 0x6A,
+            "numplus" | "numadd" | "add" => 0x6B,
+            "num-" | "numminus" | "numsub" | "subtract" => 0x6D,
+            "num." | "numdot" | "decimal" => 0x6E,
+            "num/" | "numdiv" | "divide" => 0x6F,
+            "numlock" => 0x90,
             p if p.len() == 1 && p.as_bytes()[0].is_ascii_alphanumeric() => p.to_ascii_uppercase().as_bytes()[0] as u16,
             p if p.starts_with('f') && p[1..].parse::<u16>().is_ok_and(|n| (1..=24).contains(&n)) => 0x6F + p[1..].parse::<u16>().unwrap(),
             "" => return Err(format!("atalho vazio em \"{s}\"")),
@@ -312,7 +320,7 @@ pub fn parse_keys(s: &str) -> Result<Vec<u16>, String> {
 #[cfg(windows)]
 fn send_keys(vks: &[u16]) -> Result<(), String> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP};
-    let extended = |vk: u16| matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0xAD..=0xB3);
+    let extended = |vk: u16| matches!(vk, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0x6F | 0x90 | 0xAD..=0xB3);
     let key = |vk: u16, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -428,6 +436,10 @@ mod tests {
         assert_eq!(parse_keys("Win + D").unwrap(), vec![0x5B, 0x44]);
         assert_eq!(parse_keys("f5").unwrap(), vec![0x74]);
         assert_eq!(parse_keys("win+.").unwrap(), vec![0x5B, 0xBE]);
+        assert_eq!(parse_keys("num-").unwrap(), vec![0x6D]);
+        assert_eq!(parse_keys("ctrl+numplus").unwrap(), vec![0x11, 0x6B]);
+        assert_eq!(parse_keys("num7+num/").unwrap(), vec![0x67, 0x6F]);
+        assert_eq!(parse_keys("-").unwrap(), vec![0xBD], "main-keyboard minus stays the same");
         assert!(parse_keys("ctrl+banana").is_err());
         assert!(parse_keys("").is_err());
     }

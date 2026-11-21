@@ -80,7 +80,8 @@ object Api {
     fun openScreen(address: String, token: String): HttpURLConnection {
         val c = url(address, "/v1/screen").openConnection() as HttpURLConnection
         c.connectTimeout = 2500
-        c.readTimeout = 6000 // the PC sends a frame at least every 2 s
+        // the PC may take a few seconds to turn the virtual monitor on; then a frame comes at least every 2 s
+        c.readTimeout = 15000
         c.useCaches = false
         c.setRequestProperty("Authorization", "Bearer $token")
         val code = c.responseCode

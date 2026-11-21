@@ -1333,8 +1333,8 @@ GPU: {}
                     .child(toggle("t-monitor", "Permitir monitor extra: o app mostra a tela virtual e o toque controla o mouse nela", s.monitor_enabled, |s| s.monitor_enabled = !s.monitor_enabled))
                     .child(small(
                         match markii_core::screen::find() {
-                            Some(m) => format!("Tela virtual: {} · {}x{} (arraste janelas para ela; em Configurações > Sistema > Tela dá para mudar a posição)", m.device.trim_start_matches("\\\\.\\"), m.w, m.h),
-                            None if markii_core::screen::driver_present() => "Tela virtual desligada no Windows: ative-a em Configurações > Sistema > Tela.".to_string(),
+                            Some(m) => format!("Tela virtual ligada: {} · {}x{} (arraste janelas para ela). Some sozinha uns segundos depois que o tablet sai da aba Monitor.", m.device.trim_start_matches("\\\\.\\"), m.w, m.h),
+                            None if markii_core::screen::driver_present() => "Tela virtual desligada: ela liga sozinha quando o tablet abre a aba Monitor e some quando ele sai.".to_string(),
                             None => "Precisa do driver de tela virtual (Virtual Display Driver, código aberto) instalado neste PC.".to_string(),
                         },
                         MUTED,
