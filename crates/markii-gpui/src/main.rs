@@ -71,6 +71,8 @@ pub(crate) fn stop_helpers() {
     markii_core::rgb::global().stop();
     vr::global().stop();
     markii_core::remote::global().stop();
+    // the tablet's virtual monitor only exists while Mark II shows it there
+    let _ = markii_core::screen::detach();
 }
 
 #[cfg(windows)]
@@ -125,6 +127,10 @@ fn tray_icon() -> Option<tray_icon::Icon> {
 }
 
 fn main() {
+    // Helper started by Mark II itself: turn the tablet's virtual monitor on and exit (screen.rs).
+    if std::env::args().any(|a| a == markii_core::screen::ATTACH_FLAG) {
+        std::process::exit(if markii_core::screen::attach().is_ok() { 0 } else { 1 });
+    }
     // Login entry ("Reaplicar ao ligar o PC"): apply the saved colors and exit, no window.
     if std::env::args().any(|a| a == "--apply-rgb") {
         let _ = markii_core::rgb::apply_saved(); // writes rgb-login.log
@@ -188,6 +194,8 @@ fn main() {
     if cfg.lock().unwrap().vr_overlay {
         vr::global().start();
     }
+    // left on by a crash or by Windows at boot: off until the tablet opens the Monitor tab
+    std::thread::spawn(markii_core::screen::hide);
     if cfg.lock().unwrap().remote_enabled {
         start_remote(&cfg, &cfg_path);
     }

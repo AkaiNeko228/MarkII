@@ -79,7 +79,7 @@ class MonitorView(context: Context) : View(context) {
         text.textSize = dp(17f)
         text.color = pal.muted
         var y = height / 2f - dp(13f) * ((msg ?: "").count { it == '\n' })
-        for (l in (msg ?: "Conectando ao monitor extra…").split('\n')) {
+        for (l in (msg ?: "Ligando o monitor extra no PC…").split('\n')) {
             c.drawText(l, width / 2f, y, text)
             y += dp(26f)
         }

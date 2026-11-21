@@ -6,6 +6,10 @@
 //! Mark II captures that monitor, sends it as JPEG frames to the paired app
 //! (remote.rs, GET /v1/screen) and turns the app's touches into mouse input on
 //! the same monitor (POST /v1/input). Off by default ("Permitir monitor extra").
+//!
+//! The monitor is on the desktop only while the app shows it: [`acquire`] puts
+//! it there when a stream starts, [`release`] takes it off a few seconds after
+//! the last one ends (no admin needed; Windows moves its windows back).
 
 use serde::Deserialize;
 
@@ -83,20 +87,108 @@ mod win {
         }
     }
 
-    /// Whether the driver is installed at all (its adapter exists, attached or not).
-    pub fn driver_present() -> bool {
+    /// The driver's adapter (\\.\DISPLAYn), on the desktop or not.
+    fn adapter() -> Option<String> {
         let mut i = 0;
         loop {
             let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
             dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
             if unsafe { EnumDisplayDevicesW(std::ptr::null(), i, &mut dd, 0) } == 0 {
-                return false;
+                return None;
             }
             if wide_str(&dd.DeviceString).contains(VDD_NAME) {
-                return true;
+                return Some(wide_str(&dd.DeviceName));
             }
             i += 1;
         }
+    }
+
+    /// Whether the driver is installed at all (its adapter exists, attached or not).
+    pub fn driver_present() -> bool {
+        adapter().is_some()
+    }
+
+    // ---- turning the monitor on and off: the display topology API (SetDisplayConfig),
+    // the same thing Windows' own display settings do; no admin needed, and Windows
+    // keeps the monitor's place and resolution in its database between uses.
+    use windows_sys::Win32::Devices::Display::*;
+
+    type Config = (Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>);
+
+    fn query(flags: QUERY_DISPLAY_CONFIG_FLAGS) -> Result<Config, String> {
+        unsafe {
+            let (mut np, mut nm) = (0u32, 0u32);
+            let r = GetDisplayConfigBufferSizes(flags, &mut np, &mut nm);
+            if r != 0 {
+                return Err(format!("o Windows não listou as telas (erro {r})"));
+            }
+            let mut p: Vec<DISPLAYCONFIG_PATH_INFO> = vec![std::mem::zeroed(); np as usize];
+            let mut m: Vec<DISPLAYCONFIG_MODE_INFO> = vec![std::mem::zeroed(); nm as usize];
+            let r = QueryDisplayConfig(flags, &mut np, p.as_mut_ptr(), &mut nm, m.as_mut_ptr(), std::ptr::null_mut());
+            if r != 0 {
+                return Err(format!("o Windows não listou as telas (erro {r})"));
+            }
+            p.truncate(np as usize);
+            m.truncate(nm as usize);
+            Ok((p, m))
+        }
+    }
+
+    /// \\.\DISPLAYn of a path's source.
+    fn source_name(p: &DISPLAYCONFIG_PATH_INFO) -> String {
+        unsafe {
+            let mut r: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
+            r.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            r.header.size = std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+            r.header.adapterId = p.sourceInfo.adapterId;
+            r.header.id = p.sourceInfo.id;
+            if DisplayConfigGetDeviceInfo(&mut r.header) != 0 {
+                return String::new();
+            }
+            wide_str(&r.viewGdiDeviceName)
+        }
+    }
+
+    fn apply(paths: &[DISPLAYCONFIG_PATH_INFO], modes: &[DISPLAYCONFIG_MODE_INFO]) -> Result<(), String> {
+        let flags = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE | SDC_ALLOW_CHANGES;
+        let r = unsafe { SetDisplayConfig(paths.len() as u32, paths.as_ptr(), modes.len() as u32, modes.as_ptr(), flags) };
+        if r == 0 {
+            Ok(())
+        } else {
+            Err(format!("o Windows recusou mudar as telas (erro {r})"))
+        }
+    }
+
+    /// Puts the virtual monitor on the desktop, where it was last time.
+    pub fn attach() -> Result<(), String> {
+        if find().is_some() {
+            return Ok(());
+        }
+        let name = adapter().ok_or("o driver de tela virtual não está instalado")?;
+        let (mut paths, modes) = query(QDC_ONLY_ACTIVE_PATHS)?;
+        let (all, _) = query(QDC_ALL_PATHS)?;
+        let mut p = *all
+            .iter()
+            .find(|p| p.targetInfo.targetAvailable != 0 && p.flags & DISPLAYCONFIG_PATH_ACTIVE == 0 && source_name(p) == name)
+            .ok_or("o Windows não ofereceu a tela virtual")?;
+        p.flags |= DISPLAYCONFIG_PATH_ACTIVE;
+        // let Windows pick the mode and place (its database remembers the last ones)
+        p.sourceInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+        p.targetInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+        paths.push(p);
+        apply(&paths, &modes)
+    }
+
+    /// Takes the virtual monitor off the desktop: Windows stops drawing it and
+    /// moves its windows back to the other screens.
+    pub fn detach() -> Result<(), String> {
+        let Some(m) = find() else { return Ok(()) };
+        let (paths, modes) = query(QDC_ONLY_ACTIVE_PATHS)?;
+        let keep: Vec<_> = paths.iter().copied().filter(|p| source_name(p) != m.device).collect();
+        if keep.len() == paths.len() || keep.is_empty() {
+            return Ok(());
+        }
+        apply(&keep, &modes)
     }
 
     /// Screen grabber for one monitor: a memory DC + DIB kept between frames.
@@ -223,11 +315,110 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{driver_present, find, input, Capture};
+pub use win::{attach, detach, driver_present, find, input, Capture};
 
 #[cfg(not(windows))]
 pub fn find() -> Option<Monitor> {
     None
+}
+#[cfg(not(windows))]
+pub fn attach() -> Result<(), String> {
+    Err("monitor extra só no Windows".into())
+}
+#[cfg(not(windows))]
+pub fn detach() -> Result<(), String> {
+    Ok(())
+}
+
+// ---- on demand: the monitor exists only while the app is showing it
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+/// Streams running right now.
+static VIEWERS: AtomicUsize = AtomicUsize::new(0);
+/// Bumped on every acquire, so a pending "take it off" from an old viewer is dropped.
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+/// Seconds without a viewer before the monitor is taken off (switching tabs is not leaving).
+const GRACE_S: u64 = 8;
+
+/// A viewer starts: puts the virtual monitor on the desktop when needed and
+/// waits for Windows to show it. Pair every Ok with [`release`].
+pub fn acquire() -> Result<Monitor, String> {
+    VIEWERS.fetch_add(1, Ordering::SeqCst);
+    EPOCH.fetch_add(1, Ordering::SeqCst);
+    let fail = |e: String| {
+        VIEWERS.fetch_sub(1, Ordering::SeqCst);
+        Err(e)
+    };
+    if let Some(m) = find() {
+        return Ok(m);
+    }
+    if !driver_present() {
+        return fail("o driver de tela virtual (Virtual Display Driver) não está instalado neste PC".into());
+    }
+    // Inside the GPUI app Windows can refuse to add a screen (access denied) while the
+    // same call works from a plain process: then ask a short-lived copy of Mark II.
+    if let Err(e) = attach() {
+        crate::log::info(format!("monitor extra: {e}; tentando por um processo auxiliar"));
+        if let Err(e2) = attach_helper() {
+            return fail(format!("{e} / {e2}"));
+        }
+    }
+    crate::log::info("monitor extra: tela virtual ligada");
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if let Some(m) = find() {
+            return Ok(m);
+        }
+    }
+    fail("o Windows não mostrou a tela virtual".into())
+}
+
+/// Command-line flag of the front end that only turns the virtual monitor on and exits
+/// (see [`attach_helper`]); front ends check it first thing in `main`.
+pub const ATTACH_FLAG: &str = "--monitor-on";
+
+/// Runs `<this exe> --monitor-on` and waits for it (up to 10 s).
+fn attach_helper() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg(ATTACH_FLAG);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // no console window
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("processo auxiliar: {e}"))?;
+    for _ in 0..100 {
+        if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+            return if st.success() { Ok(()) } else { Err(format!("processo auxiliar saiu com {st}")) };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    Err("processo auxiliar não respondeu".into())
+}
+
+/// A viewer ends: after a few seconds with nobody watching, the monitor goes away.
+pub fn release() {
+    if VIEWERS.fetch_sub(1, Ordering::SeqCst) != 1 {
+        return;
+    }
+    let epoch = EPOCH.load(Ordering::SeqCst);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(GRACE_S));
+        if VIEWERS.load(Ordering::SeqCst) == 0 && EPOCH.load(Ordering::SeqCst) == epoch {
+            hide();
+        }
+    });
+}
+
+/// Takes the virtual monitor off now (Mark II starting or closing, nobody watching).
+pub fn hide() {
+    if VIEWERS.load(Ordering::SeqCst) == 0 && find().is_some() {
+        match detach() {
+            Ok(()) => crate::log::info("monitor extra: tela virtual desligada"),
+            Err(e) => crate::log::warn(format!("monitor extra: {e}")),
+        }
+    }
 }
 #[cfg(not(windows))]
 pub fn driver_present() -> bool {
@@ -270,6 +461,16 @@ pub fn jpeg(px: &[u8], w: i32, h: i32, quality: u8) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    /// Changes this PC's screens: run by hand with `cargo test -p markii-core on_off -- --ignored`.
+    #[test]
+    #[ignore]
+    fn on_off() {
+        println!("attach: {:?}", super::attach());
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        println!("found: {:?}", super::find());
+        println!("detach: {:?}", super::detach());
+    }
+
     #[test]
     fn jpeg_and_fingerprint() {
         let (w, h) = (64, 40);

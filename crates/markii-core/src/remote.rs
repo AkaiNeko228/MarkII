@@ -406,15 +406,14 @@ fn handle(mut s: TcpStream, addr: SocketAddr, inner: &Mutex<Inner>, on_tokens: O
             let gen = i.screen_gen;
             let device = i.last_client.as_ref().map(|(n, _)| n.clone()).unwrap_or_else(|| addr.ip().to_string());
             drop(i);
-            let Some(mut m) = crate::screen::find() else {
-                let msg = if crate::screen::driver_present() {
-                    "a tela virtual está desligada no Windows (Configurações > Sistema > Tela)"
-                } else {
-                    "o driver de tela virtual (Virtual Display Driver) não está instalado neste PC"
-                };
-                return respond(&mut s, 404, &serde_json::json!({"error": msg}).to_string());
+            // the virtual monitor exists only while someone watches it
+            let mut m = match crate::screen::acquire() {
+                Ok(m) => m,
+                Err(msg) => return respond(&mut s, 404, &serde_json::json!({"error": msg}).to_string()),
             };
-            stream_screen(s, &mut m, gen, inner, &device)
+            let r = stream_screen(s, &mut m, gen, inner, &device);
+            crate::screen::release();
+            r
         }
         ("GET", "/v1/deck/full") | ("POST", "/v1/deck") => {
             let i = inner.lock().unwrap();

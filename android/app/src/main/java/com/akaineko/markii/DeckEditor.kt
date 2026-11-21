@@ -150,7 +150,7 @@ class DeckEditor(
                 "media" -> params.addView(mediaSpin, lp)
                 "keys" -> {
                     params.addView(keys, lp)
-                    params.addView(help("Teclas: ctrl, shift, alt, win, letras, números, f1–f24, esc, tab, enter, space, setas (left/up/right/down), home, end, pgup, pgdn, del, printscreen."))
+                    params.addView(help("Teclas: ctrl, shift, alt, win, letras, números, f1–f24, esc, tab, enter, space, setas (left/up/right/down), home, end, pgup, pgdn, del, printscreen.\nTeclado numérico: num0–num9, num-, numplus, num*, num/, num., numlock."))
                 }
                 "open" -> {
                     params.addView(target, lp)
