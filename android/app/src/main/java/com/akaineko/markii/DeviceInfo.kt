@@ -61,7 +61,7 @@ object DeviceInfo {
             if (wi != null && wi.rssi in -127..-1) j.put("wifi_rssi", wi.rssi)
             if (wi != null && wi.linkSpeed > 0) j.put("wifi_mbps", wi.linkSpeed)
         }
-        runCatching {
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
             j.put("thermal", (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus)
         }
         cpuTemp()?.let { j.put("cpu_temp", it) }

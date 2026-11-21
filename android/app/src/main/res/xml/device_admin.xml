@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ajustes > Câmera: the only policy Mark II asks for -->
+<device-admin>
+    <uses-policies>
+        <disable-camera />
+    </uses-policies>
+</device-admin>

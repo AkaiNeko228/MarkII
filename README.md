@@ -79,7 +79,8 @@ crates/markii-core/   coleta de dados, sem interface
   alerts.rs           configuração e motor de alertas
   rgb.rs              controle de RGB: cliente do SDK do OpenRGB, processo e reaplicar no login
   snapshot.rs         resumo dos números para o overlay de VR e o app Android
-  remote.rs           servidor só leitura na rede local para o app Android (PIN + token)
+  remote.rs           servidor na rede local para o app Android (PIN + token; só leitura, mais os botões do deck se ligados)
+  deck.rs             stream deck: deck.json, teclas de mídia/atalhos, abrir programas, bloquear
 crates/markii-gpui/   app nativo GPUI
   view.rs             layout, cabeçalho, Este PC, refrigeração, temperaturas, configurações
   panels.rs           CPU (núcleos/threads), GPU, memória, placa-mãe, ventoinhas, aviso de sensores
@@ -90,7 +91,7 @@ crates/markii-gpui/   app nativo GPUI
   main.rs             janela, bandeja, notificações, thread de coleta
 sensors/              auxiliar .NET com LibreHardwareMonitorLib (roda com admin)
 src-tauri/ + ui/      versão Tauri (interface web), usa o mesmo markii-core
-android/              app Android (Quest, Pico, celular) que lê o Mark II pela rede local
+android/              app Android (Quest, Pico, celular, tablet 4.4+) que lê o Mark II pela rede local e faz de stream deck
 ```
 
 As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
@@ -226,6 +227,15 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 
 - **RGB de water coolers e fans ARGB na placa-mãe**: o conector ARGB começa com 0 LEDs no OpenRGB, e por isso a cor não chegava. Agora ele recebe 60 LEDs na primeira vez e, na tela de RGB, cada conector ARGB tem "LEDs ligados" para ajustar. Fica salvo.
 - **Painel do SteamVR não congela mais com o tempo**: a fila de eventos do SteamVR é esvaziada a cada volta, e o log registra a cada 10 minutos que o painel continua funcionando.
+
+## Em desenvolvimento: stream deck
+
+- **Aba Deck no app Android**: uma grade de botões grandes (com ícones desenhados, vibração ao tocar e um flash verde/vermelho que mostra se o PC executou) e uma faixa com CPU, GPU, RAM, rede e hora. Na aba Deck a tela fica ligada e em tela cheia (dá para desligar em Ajustes).
+- **Botões definidos no PC**: `deck.json` na pasta de configuração (Configurações → **Editar botões** abre no Bloco de Notas). Tipos de ação: `media` (play_pause, next, prev, stop, vol_up, vol_down, mute), `keys` (atalho, ex. `ctrl+shift+esc`, `win+shift+s`), `open` (programa, pasta, arquivo ou link http/https/steam), `lock` (bloquear o Windows) e `rgb_saved` (reaplicar as cores salvas). O app só manda o **id** do botão; nunca recebe nem envia o que ele faz. Mudanças no arquivo aparecem no app em até 5 s.
+- **Desligado por padrão**: precisa da rede local ligada **e** de "Permitir botões (stream deck)". Usa o mesmo pareamento com PIN e token (`GET /v1/deck`, `POST /v1/press`), no máximo ~12 toques por segundo, e cada toque vai para o log.
+- **App Android a partir do 4.4** (era Android 10+): tablets e celulares antigos viram stream deck. Tema Holo no 4.4, Material no 5+; Material You continua no 12+.
+- **Tela inicial**: em Ajustes, "Abrir o Mark II ao ligar o aparelho / como tela inicial" faz o tablet abrir direto no Deck.
+
 ## Próximos sprints
 
 - Sprint 3: histórico gravado em disco e gráficos de longo prazo

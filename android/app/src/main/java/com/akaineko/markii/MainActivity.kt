@@ -24,11 +24,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Pair once with the address and PIN shown in Mark II (Configurações > Celular e óculos),
- * then show the live panel. Read-only: the app never sends commands to the PC.
+ * then show the live panel. The only thing the app can ask of the PC is "press button
+ * <id>" on the Deck tab, and only when the PC turned the deck on; what a button does
+ * is defined on the PC.
  */
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("markii", Context.MODE_PRIVATE) }
     private val io = Executors.newSingleThreadExecutor()
+    /** Deck presses go out at once, never behind the 1 s refresh loop. */
+    private val pressIo = Executors.newSingleThreadExecutor()
+    /** Extra monitor touches, in order, never behind presses or the refresh loop. */
+    private val inputIo = Executors.newSingleThreadExecutor()
+    private val inputPending = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Bumped to end the running screen stream. */
+    private val streamGen = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var streamConn: java.net.HttpURLConnection? = null
+    private var monitor: MonitorView? = null
+    private var navBar: LinearLayout? = null
     private val ui = Handler(Looper.getMainLooper())
     private val polling = AtomicBoolean(false)
     private var panel: PanelView? = null
@@ -37,12 +49,14 @@ class MainActivity : Activity() {
     private val address get() = prefs.getString("address", "") ?: ""
     private val token get() = prefs.getString("token", "") ?: ""
     private val shareDevice get() = prefs.getBoolean("share_device", true)
+    /** "Sem PC": only this phone / headset's own status; the app opens no network connection. */
+    private val solo get() = prefs.getBoolean("solo", false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pal = Themes.current(this)
         paintWindow()
-        if (token.isEmpty()) showConnect(null) else showPanel()
+        if (token.isEmpty() && !solo) showConnect(null) else showPanel()
     }
 
     override fun onResume() {
@@ -51,20 +65,45 @@ class MainActivity : Activity() {
         val fresh = Themes.current(this)
         if (fresh.bg != pal.bg || fresh.amber != pal.amber) applyTheme(fresh)
         if (panel != null) startPolling()
+        if (panel != null && tab == 5) startStream()
     }
 
     override fun onPause() {
         super.onPause()
         polling.set(false)
+        stopStream()
+    }
+
+    @Deprecated("Activity API")
+    override fun onBackPressed() {
+        // the monitor fills the screen: Back returns to the tabs
+        if (panel != null && tab == 5) selectTab(4) else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    @Suppress("DEPRECATION")
     private fun paintWindow() {
-        window.statusBarColor = pal.bg
-        window.navigationBarColor = pal.bg
+        Compat.bars(window, pal.bg)
         window.decorView.setBackgroundColor(pal.bg)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyDeckWindow()
+    }
+
+    /** On the Deck tab: screen stays on and, if chosen, the system bars hide (swipe to show). */
+    @Suppress("DEPRECATION")
+    private fun applyDeckWindow() {
+        val onMonitor = panel != null && tab == 5
+        val onDeck = panel != null && tab == 4
+        if (onMonitor || (onDeck && prefs.getBoolean("deck_awake", true))) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val full = onMonitor || (onDeck && prefs.getBoolean("deck_full", true))
+        window.decorView.systemUiVisibility = if (full) {
+            android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        } else 0
     }
 
     private fun applyTheme(p: Palette) {
@@ -78,7 +117,7 @@ class MainActivity : Activity() {
     private fun accentButton(t: String, primary: Boolean) = Button(this).apply {
         text = t
         isAllCaps = false
-        backgroundTintList = ColorStateList.valueOf(if (primary) pal.amber else pal.panel2)
+        Compat.tintButton(this, if (primary) pal.amber else pal.panel2, resources.displayMetrics.density)
         setTextColor(if (primary) (if (pal.light) 0xFFFFFFFF.toInt() else pal.bg) else pal.text)
     }
 
@@ -86,7 +125,7 @@ class MainActivity : Activity() {
         val choices = Themes.choices()
         val current = Themes.selectedKey(this)
         val idx = choices.indexOfFirst { it.first == current }.coerceAtLeast(0)
-        AlertDialog.Builder(this, if (pal.light) android.R.style.Theme_Material_Light_Dialog_Alert else android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog.Builder(this, Compat.dialogTheme(pal.light))
             .setTitle("Tema")
             .setSingleChoiceItems(choices.map { it.second }.toTypedArray(), idx) { d, which ->
                 Themes.select(this, choices[which].first)
@@ -136,7 +175,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(12), 0, 0)
             gravity = Gravity.CENTER
         }
-        for (e in listOf(addr, pin)) e.backgroundTintList = ColorStateList.valueOf(pal.amber)
+        for (e in listOf(addr, pin)) Compat.tintEdit(e, pal.amber)
         val go = accentButton("Conectar", true).apply {
             setOnClickListener {
                 val a = addr.text.toString().trim()
@@ -154,7 +193,8 @@ class MainActivity : Activity() {
                     ui.post {
                         isEnabled = true
                         r.onSuccess { t ->
-                            prefs.edit().putString("address", a).putString("token", t).apply()
+                            prefs.edit().putString("address", a).putString("token", t).putBoolean("solo", false).apply()
+                            tab = 0
                             showPanel()
                         }.onFailure { e ->
                             status.setTextColor(pal.red)
@@ -167,14 +207,26 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val alone = accentButton("Usar sem PC", false).apply {
+            setOnClickListener {
+                prefs.edit().putBoolean("solo", true).apply()
+                tab = 2
+                showPanel()
+            }
+        }
         col.addView(addr, LinearLayout.LayoutParams(dp(420), WRAP_CONTENT))
         col.addView(pin, LinearLayout.LayoutParams(dp(420), WRAP_CONTENT))
         col.addView(go, LinearLayout.LayoutParams(dp(200), WRAP_CONTENT).apply { topMargin = dp(12) })
         col.addView(status)
+        col.addView(alone, LinearLayout.LayoutParams(dp(200), WRAP_CONTENT).apply { topMargin = dp(8) })
+        col.addView(label("Sem PC, o app mostra só a bateria, o aquecimento, a memória e o Wi-Fi deste aparelho, sem usar a rede.", 13f, pal.dim).apply {
+            setPadding(0, dp(4), 0, 0)
+            gravity = Gravity.CENTER
+        })
         col.addView(android.widget.CheckBox(this).apply {
             text = "Mostrar a bateria e o status deste aparelho no Mark II do PC"
             setTextColor(pal.muted)
-            buttonTintList = ColorStateList.valueOf(pal.amber)
+            Compat.tintCheck(this, pal.amber)
             isChecked = shareDevice
             setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean("share_device", v).apply() }
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(16) })
@@ -185,12 +237,23 @@ class MainActivity : Activity() {
 
 
     // ---------------------------------------------------------------- tabs
-    private var tab = 0
+    /** Last tab used (a tablet left on the Deck opens on the Deck). */
+    private var tab: Int
+        get() = prefs.getInt("tab", 0)
+        set(v) { prefs.edit().putInt("tab", v).apply() }
     private var last: Snap? = null
+    private var deck: DeckView? = null
+    private var deckData: Api.Deck? = null
+    private var deckMsg: String? = "carregando os botões…"
+    /** Whole deck.json while editing (actions included); null outside edit mode. */
+    private var deckFull: JSONObject? = null
+    private var editing = false
     private val hist = ArrayDeque<Double>()
     private var content: FrameLayout? = null
     private var listBox: LinearLayout? = null
     private var navItems = listOf<TextView>()
+    /** Tab ids shown in the bar (0 Painel, 4 Deck, 1 Detalhes, 2 Este aparelho, 3 Ajustes). */
+    private var navIds = listOf(0, 4, 1, 2, 3)
     private var deviceLine = ""
     private var liveStatus = "conectando…"
     private var lastDevice: JSONObject? = null
@@ -208,8 +271,12 @@ class MainActivity : Activity() {
             setBackgroundColor(pal.panel)
             setPadding(0, dp(6), 0, dp(8))
         }
-        val names = listOf("◉" to "Painel", "▤" to "Detalhes", "▯" to "Este aparelho", "⚙" to "Ajustes")
-        navItems = names.mapIndexed { i, (icon, name) ->
+        val names = listOf("◉" to "Painel", "▤" to "Detalhes", "▯" to "Este aparelho", "⚙" to "Ajustes", "▦" to "Deck", "▭" to "Monitor")
+        navIds = if (solo) listOf(2, 3) else listOf(0, 4, 5, 1, 2, 3)
+        navBar = nav
+        if (tab !in navIds) tab = navIds.first()
+        navItems = navIds.map { i ->
+            val (icon, name) = names[i]
             TextView(this).apply {
                 text = "$icon\n$name"
                 gravity = Gravity.CENTER
@@ -221,18 +288,29 @@ class MainActivity : Activity() {
         root.addView(nav, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         content = body
         panel = PanelView(this)
+        deck = null
         setContentView(root)
         selectTab(tab)
         startPolling()
     }
 
     private fun selectTab(i: Int) {
+        if (i != 4) { editing = false; deckFull = null }
+        if (i != 5) { stopStream(); monitor = null }
         tab = i
-        navItems.forEachIndexed { j, t -> t.setTextColor(if (j == i) pal.amber else pal.muted) }
+        navItems.forEachIndexed { j, t -> t.setTextColor(if (navIds.getOrNull(j) == i) pal.amber else pal.muted) }
+        // the monitor uses the whole screen (Back brings the tabs back)
+        navBar?.visibility = if (i == 5) android.view.View.GONE else android.view.View.VISIBLE
         val body = content ?: return
         body.removeAllViews()
         listBox = null
-        if (i == 0) {
+        if (i == 5) {
+            val mv = MonitorView(this).also { monitor = it }
+            mv.pal = pal
+            mv.onInput = { t, x, y, w -> sendInput(t, x, y, w) }
+            body.addView(mv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            startStream()
+        } else if (i == 0) {
             val pv = panel ?: PanelView(this).also { panel = it }
             pv.pal = pal
             pv.cpuHist = hist.toList()
@@ -240,7 +318,14 @@ class MainActivity : Activity() {
             pv.status = liveStatus
             pv.snap = last
             body.addView(pv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        } else {
+        } else if (i == 4) {
+            val dv = deck ?: DeckView(this).also { deck = it }
+            dv.onPress = { b -> press(b) }
+            dv.onEdit = { idx -> editButton(idx) }
+            dv.onLongPress = { idx -> startEdit(idx) }
+            dv.onEditToggle = { if (editing) { editing = false; deckFull = null; fillDeck() } else startEdit(null) }
+            fillDeck()
+            body.addView(dv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))        } else {
             val sv = ScrollView(this)
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -251,6 +336,178 @@ class MainActivity : Activity() {
             listBox = box
             fillList()
         }
+        applyDeckWindow()
+    }
+
+    private fun fillDeck() {
+        val dv = deck ?: return
+        dv.pal = pal
+        dv.snap = last
+        dv.status = liveStatus
+        val d = deckData
+        val cols = prefs.getInt("deck_cols", 0)
+        dv.columns = if (cols > 0) cols else d?.columns ?: 5
+        dv.showHeader = prefs.getBoolean("deck_header", true)
+        dv.showLabels = prefs.getBoolean("deck_labels", true)
+        dv.useColors = prefs.getBoolean("deck_colors", true)
+        dv.haptics = prefs.getBoolean("deck_haptics", true)
+        dv.shape = prefs.getInt("deck_shape", 0)
+        dv.textScale = prefs.getFloat("deck_text", 1f)
+        dv.showEditChip = d?.enabled == true
+        dv.editing = editing
+        dv.buttons = d?.buttons ?: emptyList()
+        dv.message = if (editing) null else deckMsg
+    }
+
+    private val editOffMsg =
+        "Para editar os botões por aqui, ligue no PC:\nMark II → Configurações → Celular e óculos → \"Permitir editar os botões pelo app\" → Salvar.\n\nSem isso, o deck só pode ser editado no PC (botão \"Editar botões\")."
+
+    /** Enters edit mode (reads the whole deck.json from the PC); opens a button's editor if given. */
+    private fun startEdit(open: Int?) {
+        val (a, t) = address to token
+        pressIo.execute {
+            val r = runCatching { Api.deckFull(a, t) }
+            ui.post {
+                r.onSuccess { full ->
+                    deckFull = full
+                    editing = true
+                    deckData = Api.publicOf(full)
+                    deckMsg = null
+                    fillDeck()
+                    if (open != null) editButton(open)
+                }
+                r.onFailure { e ->
+                    val msg = if (e is Api.HttpError && (e.code == 403 || e.code == 404)) editOffMsg else "Não consegui falar com o PC: ${e.message}"
+                    AlertDialog.Builder(this, Compat.dialogTheme(pal.light)).setTitle("Editar botões").setMessage(msg).setPositiveButton("Ok", null).show()
+                }
+            }
+        }
+    }
+
+    private fun editButton(idx: Int) {
+        val full = deckFull ?: return startEdit(idx)
+        DeckEditor(this, pal, full, idx) { deck, done ->
+            val (a, t) = address to token
+            pressIo.execute {
+                val r = runCatching { Api.saveDeck(a, t, deck) }
+                ui.post {
+                    r.onSuccess { saved ->
+                        deckFull = saved
+                        deckData = Api.publicOf(saved)
+                        fillDeck()
+                        done(null)
+                    }
+                    r.onFailure { e ->
+                        done(if (e is Api.HttpError && e.code == 403) editOffMsg else e.message ?: "erro ao salvar")
+                    }
+                }
+            }
+        }.show()
+    }
+
+    private fun press(b: DeckButton) {
+        val (a, t) = address to token
+        pressIo.execute {
+            val r = runCatching { Api.press(a, t, b.id) }
+            ui.post {
+                deck?.result(b.id, r.isSuccess)
+                val e = r.exceptionOrNull()
+                if (e is Api.HttpError && e.code == 403) {
+                    deckMsg = "Os botões estão desligados no PC.\nNo Mark II: Configurações → Celular e óculos → Permitir botões (stream deck) → Salvar."
+                    fillDeck()
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- extra monitor
+    private val monitorOffMsg = "O monitor extra está desligado no PC.\nNo Mark II: Configurações → Celular e óculos →\n\"Permitir monitor extra\" → Salvar."
+
+    /** Reads frames from the PC until stopped; reconnects by itself. */
+    private fun startStream() {
+        val gen = streamGen.incrementAndGet()
+        val (a, t) = address to token
+        Thread {
+            val opts = android.graphics.BitmapFactory.Options().apply {
+                inMutable = true
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            // two bitmaps in turn: one on screen, the other being decoded
+            val pool = arrayOfNulls<android.graphics.Bitmap>(2)
+            var k = 0
+            var buf = ByteArray(256 * 1024)
+            while (streamGen.get() == gen) {
+                var conn: java.net.HttpURLConnection? = null
+                try {
+                    conn = Api.openScreen(a, t)
+                    streamConn = conn
+                    val inp = java.io.DataInputStream(java.io.BufferedInputStream(conn.inputStream, 64 * 1024))
+                    while (streamGen.get() == gen) {
+                        val n = inp.readInt()
+                        if (n <= 0 || n > 8_000_000) break
+                        if (buf.size < n) buf = ByteArray(n + n / 4)
+                        inp.readFully(buf, 0, n)
+                        opts.inBitmap = pool[k]
+                        val bmp = try {
+                            android.graphics.BitmapFactory.decodeByteArray(buf, 0, n, opts)
+                        } catch (_e: IllegalArgumentException) {
+                            // size changed on the PC: start over without reusing
+                            opts.inBitmap = null
+                            pool[0] = null; pool[1] = null
+                            android.graphics.BitmapFactory.decodeByteArray(buf, 0, n, opts)
+                        } ?: continue
+                        pool[k] = bmp
+                        k = 1 - k
+                        ui.post { if (streamGen.get() == gen) monitor?.show(bmp) }
+                    }
+                } catch (e: Api.HttpError) {
+                    val msg = when (e.code) {
+                        403 -> monitorOffMsg
+                        404 -> "Sem tela virtual no PC: ${e.message}"
+                        401 -> "O PC removeu este aparelho. Pareie de novo com o PIN."
+                        else -> "O PC recusou: ${e.message}"
+                    }
+                    ui.post { if (streamGen.get() == gen) { monitor?.clear(); monitor?.message = msg } }
+                    runCatching { Thread.sleep(3000) }
+                } catch (_e: Exception) {
+                    if (streamGen.get() != gen) break
+                    ui.post { if (streamGen.get() == gen) { monitor?.clear(); monitor?.message = "Sem conexão com o PC…\ntentando de novo (o Mark II está aberto?)" } }
+                    runCatching { Thread.sleep(2000) }
+                } finally {
+                    if (streamConn === conn) streamConn = null
+                    conn?.disconnect()
+                }
+            }
+        }.start()
+    }
+
+    private fun stopStream() {
+        streamGen.incrementAndGet()
+        val c = streamConn ?: return
+        streamConn = null
+        inputIo.execute { runCatching { c.disconnect() } }
+    }
+
+    private fun sendInput(type: String, x: Float, y: Float, wheel: Float) {
+        // moves pile up on a slow network: drop them, never clicks or releases
+        if (type == "move" && inputPending.get() > 2) return
+        inputPending.incrementAndGet()
+        val (a, t) = address to token
+        inputIo.execute {
+            runCatching { Api.input(a, t, type, x, y, wheel) }
+            inputPending.decrementAndGet()
+        }
+    }
+
+    /** Turns the "home screen" entry of the manifest on or off (only this app's own component). */
+    private fun setHome(on: Boolean) {
+        val cn = android.content.ComponentName(this, "$packageName.Home")
+        packageManager.setComponentEnabledSetting(
+            cn,
+            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP,
+        )
+        if (on) startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     // ---- list building blocks
@@ -258,7 +515,7 @@ class MainActivity : Activity() {
         box.addView(TextView(this).apply {
             text = title.uppercase()
             textSize = 12f
-            letterSpacing = 0.08f
+            Compat.spacing(this, 0.08f)
             setTextColor(pal.amber)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(18), 0, dp(6))
@@ -282,6 +539,80 @@ class MainActivity : Activity() {
 
     private fun note(box: LinearLayout, t: String, color: Int = pal.muted) {
         box.addView(TextView(this).apply { text = t; textSize = 14f; setTextColor(color); setPadding(0, dp(6), 0, dp(6)) })
+    }
+
+    /** A "name: value" row that opens a list to pick from. */
+    private fun choice(box: LinearLayout, k: String, options: List<String>, current: Int, pick: (Int) -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, dp(10))
+            isClickable = true
+        }
+        row.addView(TextView(this).apply { text = k; textSize = 15f; setTextColor(pal.muted) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(TextView(this).apply { text = "${options.getOrElse(current) { options[0] }}  ▾"; textSize = 15f; setTextColor(pal.amber) })
+        row.setOnClickListener {
+            AlertDialog.Builder(this, Compat.dialogTheme(pal.light))
+                .setTitle(k)
+                .setSingleChoiceItems(options.toTypedArray(), current) { dlg, which ->
+                    dlg.dismiss()
+                    pick(which)
+                    fillList()
+                }
+                .setNegativeButton("Fechar", null)
+                .show()
+        }
+        box.addView(row)
+    }
+
+    // ---- camera lock (device admin "disable-camera" policy: Android's own switch, no root)
+    private val dpm get() = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+    private val admin get() = android.content.ComponentName(this, CameraAdmin::class.java)
+    private val cameraOff get() = runCatching { dpm.isAdminActive(admin) && dpm.getCameraDisabled(admin) }.getOrDefault(false)
+
+    private fun cameraCheck(box: LinearLayout) {
+        section(box, "Câmera")
+        box.addView(android.widget.CheckBox(this).apply {
+            text = "Bloquear a câmera deste aparelho (para todos os apps)"
+            setTextColor(pal.text)
+            Compat.tintCheck(this, pal.amber)
+            isChecked = cameraOff
+            setOnCheckedChangeListener { _, on -> setCamera(on) }
+        })
+        note(box, "Usa o bloqueio de câmera do próprio Android: o Mark II vira \"administrador do dispositivo\" só para isso (o Android pede para ativar). Desmarcar libera a câmera e tira essa permissão.", pal.dim)
+    }
+
+    private fun setCamera(off: Boolean) {
+        if (off) {
+            if (dpm.isAdminActive(admin)) {
+                dpm.setCameraDisabled(admin, true)
+                fillList()
+            } else {
+                startActivityForResult(
+                    android.content.Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION, "O Mark II usa isto só para bloquear a câmera, como você pediu em Ajustes."),
+                    REQ_ADMIN,
+                )
+            }
+        } else if (dpm.isAdminActive(admin)) {
+            dpm.setCameraDisabled(admin, false)
+            dpm.removeActiveAdmin(admin)
+            fillList()
+        }
+    }
+
+    @Deprecated("Activity API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_ADMIN) {
+            if (resultCode == RESULT_OK && dpm.isAdminActive(admin)) dpm.setCameraDisabled(admin, true)
+            fillList()
+        }
+    }
+
+    private companion object {
+        const val REQ_ADMIN = 7
     }
 
     private fun fillList() {
@@ -400,10 +731,29 @@ class MainActivity : Activity() {
             kv(box, "Wi-Fi", "${DeviceInfo.wifiQuality(r)} · $r dBm$mbps", if (r >= -67) pal.green else if (r >= -75) pal.yellow else pal.red)
         }
         if (d.has("uptime")) kv(box, "Ligado há", PanelView.uptime(d.optLong("uptime")))
-        note(box, if (shareDevice) "Estes números também aparecem no Mark II do PC (dá para desligar em Ajustes)." else "Não estão sendo enviados ao PC (ligue em Ajustes).")
+        if (solo) note(box, "Modo sem PC: nada sai deste aparelho.")
+        else note(box, if (shareDevice) "Estes números também aparecem no Mark II do PC (dá para desligar em Ajustes)." else "Não estão sendo enviados ao PC (ligue em Ajustes).")
     }
 
     private fun settings(box: LinearLayout) {
+        if (solo) {
+            section(box, "Modo sem PC")
+            note(box, "O app mostra só o status deste aparelho e não usa a rede.")
+            box.addView(accentButton("Conectar a um PC", true).apply {
+                setOnClickListener {
+                    prefs.edit().putBoolean("solo", false).apply()
+                    if (token.isNotEmpty()) { tab = 0; showPanel() } else showConnect(null)
+                }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            section(box, "Aparência")
+            val themeName = Themes.choices().firstOrNull { it.first == Themes.selectedKey(this) }?.second ?: "—"
+            kv(box, "Tema", themeName)
+            box.addView(accentButton("Trocar tema", false).apply { setOnClickListener { pickTheme() } }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            cameraCheck(box)
+            val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+            note(box, "Mark II para Android v$ver", pal.dim)
+            return
+        }
         section(box, "Conexão")
         kv(box, "PC", last?.host ?: "—")
         kv(box, "Endereço", address)
@@ -416,11 +766,53 @@ class MainActivity : Activity() {
         box.addView(android.widget.CheckBox(this).apply {
             text = "Mostrar a bateria e o status deste aparelho no Mark II do PC"
             setTextColor(pal.text)
-            buttonTintList = ColorStateList.valueOf(pal.amber)
+            Compat.tintCheck(this, pal.amber)
             isChecked = shareDevice
             setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean("share_device", v).apply() }
         })
-        note(box, "O app só lê os números do PC; nunca envia comandos.")
+        note(box, "O app lê os números do PC. Na aba Deck ele só diz qual botão foi apertado; o que cada botão faz é definido no PC, e só funciona se \"Permitir botões\" estiver ligado lá.")
+        section(box, "Deck")
+        fun check(t: String, key: String, def: Boolean, after: () -> Unit = {}) = box.addView(android.widget.CheckBox(this).apply {
+            text = t
+            setTextColor(pal.text)
+            Compat.tintCheck(this, pal.amber)
+            isChecked = prefs.getBoolean(key, def)
+            setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(key, v).apply(); after() }
+        })
+        box.addView(accentButton("✎ Editar os botões", true).apply {
+            setOnClickListener { selectTab(4); startEdit(null) }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        note(box, "Também dá para segurar o dedo num botão do deck para editá-lo. Precisa de \"Permitir editar os botões pelo app\" ligado no Mark II do PC.", pal.dim)
+        check("Tela sempre ligada na aba Deck", "deck_awake", true)
+        check("Tela cheia na aba Deck (deslize da borda para ver as barras)", "deck_full", true)
+        check("Abrir o Mark II ao ligar o aparelho / como tela inicial", "as_home", false) { setHome(prefs.getBoolean("as_home", false)) }
+        note(box, "Como tela inicial, o botão Home abre o Mark II (o Android pergunta qual usar: escolha Mark II e \"Sempre\"). Para voltar ao normal, desmarque aqui.", pal.dim)
+        section(box, "Aparência do deck")
+        choice(box, "Colunas", listOf("Como no PC", "3", "4", "5", "6", "7", "8"), listOf(0, 3, 4, 5, 6, 7, 8).indexOf(prefs.getInt("deck_cols", 0)).coerceAtLeast(0)) {
+            prefs.edit().putInt("deck_cols", listOf(0, 3, 4, 5, 6, 7, 8)[it]).apply()
+        }
+        choice(box, "Formato dos botões", listOf("Arredondado", "Quadrado", "Redondo"), prefs.getInt("deck_shape", 0)) {
+            prefs.edit().putInt("deck_shape", it).apply()
+        }
+        val sizes = listOf(0.85f, 1f, 1.2f, 1.4f)
+        choice(box, "Tamanho do texto", listOf("Pequeno", "Normal", "Grande", "Enorme"), sizes.indexOf(prefs.getFloat("deck_text", 1f)).coerceAtLeast(0)) {
+            prefs.edit().putFloat("deck_text", sizes[it]).apply()
+        }
+        check("Mostrar os nomes nos botões", "deck_labels", true)
+        check("Mostrar a faixa com os números do PC e o relógio", "deck_header", true)
+        check("Cada botão com a sua cor (desmarcado: todos na cor do tema)", "deck_colors", true)
+        check("Vibrar ao tocar", "deck_haptics", true)
+        cameraCheck(box)
+        box.addView(accentButton("Usar sem PC", false).apply {
+            setOnClickListener {
+                polling.set(false)
+                prefs.edit().putBoolean("solo", true).apply()
+                last = null
+                hist.clear()
+                tab = 2
+                showPanel()
+            }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         section(box, "Sair")
         box.addView(accentButton("Desconectar deste PC", false).apply {
             setTextColor(pal.red)
@@ -440,8 +832,39 @@ class MainActivity : Activity() {
         if (!polling.compareAndSet(false, true)) return
         io.execute {
             var fails = 0
+            var round = 0
             while (polling.get()) {
+                round++
+                // Deck buttons: on entering the tab, then every 5 s (edits to deck.json show up by themselves)
+                if (!solo && tab == 4 && !editing && (deckData == null || round % 5 == 0)) {
+                    val dr = runCatching { Api.deck(address, token) }
+                    val de = dr.exceptionOrNull()
+                    ui.post {
+                        if (editing) return@post
+                        dr.onSuccess { d ->
+                            deckData = d
+                            deckMsg = when {
+                                !d.enabled -> "Os botões estão desligados no PC.\nNo Mark II: Configurações → Celular e óculos → Permitir botões (stream deck) → Salvar."
+                                d.buttons.isEmpty() -> "O deck.json do PC não tem botões (ou tem um erro). No Mark II: Configurações → Editar botões."
+                                else -> null
+                            }
+                        }
+                        if (de is Api.HttpError && de.code == 404) deckMsg = "O Mark II do PC é antigo e não tem o stream deck. Atualize o Mark II no PC."
+                        else if (de != null && deckData == null) deckMsg = "Sem conexão com o PC para buscar os botões…"
+                        if (tab == 4) fillDeck()
+                    }
+                }
                 val me = runCatching { DeviceInfo.collect(this) }.getOrNull()
+                if (solo) {
+                    // no PC: refresh this device only, no network at all
+                    ui.post {
+                        if (panel == null) return@post
+                        lastDevice = me
+                        if (tab == 2) fillList()
+                    }
+                    Thread.sleep(2000)
+                    continue
+                }
                 val r = runCatching { Api.snapshot(address, token, if (shareDevice) me else null) }
                 val e = r.exceptionOrNull()
                 if (e is Api.HttpError && e.code == 401) {
@@ -474,6 +897,10 @@ class MainActivity : Activity() {
                             pv.device = deviceLine
                             pv.status = liveStatus
                             pv.snap = last
+                        }
+                        4 -> deck?.let { dv ->
+                            dv.snap = last
+                            dv.status = liveStatus
                         }
                         1, 2 -> fillList()
                     }

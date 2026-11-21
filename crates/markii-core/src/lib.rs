@@ -4,6 +4,7 @@
 pub mod alerts;
 pub mod brands;
 pub mod cpufreq;
+pub mod deck;
 pub mod hw;
 pub mod hwinfo;
 pub mod lhm;
@@ -16,6 +17,7 @@ mod pcinfo_linux;
 pub mod ram;
 pub mod rgb;
 pub mod remote;
+pub mod screen;
 pub mod snapshot;
 
 pub use alerts::{Active, Config};
