@@ -1326,6 +1326,39 @@ GPU: {}
                     ))
                     .child(h3("Celular e óculos (app Android)"))
                     .child(toggle("t-remote", "Permitir o app Mark II na rede local (só leitura, com PIN)", s.remote_enabled, |s| s.remote_enabled = !s.remote_enabled))
+                    .child(toggle("t-deck", "Permitir botões (stream deck): o app pareado aperta os botões que você definir aqui", s.deck_enabled, |s| s.deck_enabled = !s.deck_enabled))
+                    .when(s.deck_enabled, |d| {
+                        d.child(toggle("t-deck-edit", "Permitir editar os botões pelo app (criar, mudar e apagar botões, inclusive o que eles fazem)", s.deck_edit, |s| s.deck_edit = !s.deck_edit))
+                    })
+                    .child(toggle("t-monitor", "Permitir monitor extra: o app mostra a tela virtual e o toque controla o mouse nela", s.monitor_enabled, |s| s.monitor_enabled = !s.monitor_enabled))
+                    .child(small(
+                        match markii_core::screen::find() {
+                            Some(m) => format!("Tela virtual: {} · {}x{} (arraste janelas para ela; em Configurações > Sistema > Tela dá para mudar a posição)", m.device.trim_start_matches("\\\\.\\"), m.w, m.h),
+                            None if markii_core::screen::driver_present() => "Tela virtual desligada no Windows: ative-a em Configurações > Sistema > Tela.".to_string(),
+                            None => "Precisa do driver de tela virtual (Virtual Display Driver, código aberto) instalado neste PC.".to_string(),
+                        },
+                        MUTED,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .mt(px(4.))
+                            .child(btn("deck-edit", "Editar botões", false).on_click(cx.listener(|this, _, _, cx| {
+                                markii_core::deck::edit();
+                                this.save_msg = "deck.json aberto no Bloco de Notas · salve o arquivo e o app atualiza sozinho".into();
+                                cx.notify();
+                            })))
+                            .child(small(
+                                if s.deck_edit && s.deck_enabled {
+                                    "Os botões ficam neste PC, em deck.json. Com a edição ligada, o app pareado pode criar botões que abrem programas ou apertam teclas aqui: deixe ligada só enquanto estiver montando o deck."
+                                } else {
+                                    "O celular/tablet só escolhe qual botão; o que cada um faz (teclas, programas, links) fica neste PC, em deck.json."
+                                },
+                                MUTED,
+                            )),
+                    )
                     .child({
                         let info = markii_core::remote::global().info();
                         // read once: a guard kept alive across the builder chain would deadlock
@@ -1386,7 +1419,7 @@ GPU: {}
                         }
                     })
                     .child(small(
-                        "No óculos ou celular, abra o app Mark II, digite o endereço e o PIN. Só funciona com esta janela aberta e na mesma rede; o app só lê os números.",
+                        "No óculos, celular ou tablet, abra o app Mark II, digite o endereço e o PIN. Só funciona com esta janela aberta e na mesma rede; com os botões desligados, o app só lê os números.",
                         DIM,
                     ))
                     .child(h3("Janela"))
@@ -1432,6 +1465,9 @@ GPU: {}
                                         crate::vr::global().stop();
                                     }
                                     let remote = c0.remote_enabled;
+                                    markii_core::remote::global().set_deck(c0.deck_enabled);
+                                    markii_core::remote::global().set_deck_edit(c0.deck_edit);
+                                    markii_core::remote::global().set_monitor(c0.monitor_enabled);
                                     drop(c0);
                                     if remote {
                                         let was_running = markii_core::remote::global().running();

@@ -43,6 +43,9 @@ fn config_path() -> PathBuf {
 pub fn start_remote(cfg: &Arc<Mutex<Config>>, path: &std::path::Path) {
     let (port, tokens) = {
         let c = cfg.lock().unwrap();
+        markii_core::remote::global().set_deck(c.deck_enabled);
+        markii_core::remote::global().set_deck_edit(c.deck_edit);
+        markii_core::remote::global().set_monitor(c.monitor_enabled);
         (c.remote_port, c.remote_tokens.clone())
     };
     let (cfg, path) = (cfg.clone(), path.to_path_buf());
