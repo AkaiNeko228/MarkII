@@ -28,6 +28,17 @@ pub fn notify(title: &str, body: &str) {
     // re-enters GPUI ("RefCell already borrowed") when called from the UI thread.
     let (title, body) = (title.to_string(), body.to_string());
     std::thread::spawn(move || {
+        #[cfg(target_os = "macos")]
+        {
+            // Without this, notify-rust asks macOS to look up an app called "use_default",
+            // which opens a dialog asking the user to locate it. Inside Mark II.app use its
+            // own bundle id; a bare binary (dev builds) borrows Finder's.
+            static APP: std::sync::Once = std::sync::Once::new();
+            APP.call_once(|| {
+                let bundled = std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS"));
+                let _ = notify_rust::set_application(if bundled { "com.akaineko.markii" } else { "com.apple.Finder" });
+            });
+        }
         let _ = notify_rust::Notification::new().summary(&title).body(&body).show();
     });
 }
