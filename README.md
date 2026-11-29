@@ -76,6 +76,8 @@ crates/markii-core/   coleta de dados, sem interface
   pcinfo.rs           identificação do PC (WMI) e detecção do cooler
   linux.rs            sensores no Linux (hwmon, /proc/stat, RAPL)
   pcinfo_linux.rs     identificação do PC no Linux (/sys, lspci, dmidecode)
+  mac.rs              sensores no Mac (SMC pelo IOKit, carga da GPU pelo IOAccelerator)
+  pcinfo_mac.rs       identificação do PC no Mac (sysctl, system_profiler)
   alerts.rs           configuração e motor de alertas
   rgb.rs              controle de RGB: cliente do SDK do OpenRGB, processo e reaplicar no login
   snapshot.rs         resumo dos números para o overlay de VR e o app Android
@@ -226,6 +228,15 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 
 - **RGB de water coolers e fans ARGB na placa-mãe**: o conector ARGB começa com 0 LEDs no OpenRGB, e por isso a cor não chegava. Agora ele recebe 60 LEDs na primeira vez e, na tela de RGB, cada conector ARGB tem "LEDs ligados" para ajustar. Fica salvo.
 - **Painel do SteamVR não congela mais com o tempo**: a fila de eventos do SteamVR é esvaziada a cada volta, e o log registra a cada 10 minutos que o painel continua funcionando.
+## v0.8.5 (pre-release)
+
+- **Mac (Intel)**: versão nativa GPUI para macOS 13 ou mais novo, no zip `MarkII-v0.8.5-macos-x64.zip`. Temperaturas da CPU, dos núcleos, da GPU e da placa e as ventoinhas vêm do SMC; a carga da GPU vem do `IOAccelerator`; modelo, RAM e discos vêm do `system_profiler`. Não precisa de driver nem de administrador.
+  - O app não é assinado: na primeira vez, clique com o botão direito em **Mark II** e escolha **Abrir**.
+  - No Mac não há painel do SteamVR nem controle de RGB, e a atualização mostra "Ver no GitHub" em vez de instalar sozinha.
+  - O logo da Apple aparece na identificação do sistema.
+  - O build é feito pelo GitHub Actions (`.github/workflows/macos.yml`), que anexa o `.zip` ao release.
+- Correção: no Mac, as notificações de alerta não pedem mais um app chamado "use_default" e não fecham mais o Mark II.
+
 ## Próximos sprints
 
 - Sprint 3: histórico gravado em disco e gráficos de longo prazo
