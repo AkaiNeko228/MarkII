@@ -30,10 +30,14 @@ pub const ORANGE: u32 = 0xff8a3d;
 pub const NUM_FONT: &str = "Bahnschrift";
 #[cfg(windows)]
 pub const UI_FONT: &str = "Segoe UI";
+#[cfg(target_os = "macos")]
+pub const NUM_FONT: &str = "Helvetica Neue";
+#[cfg(target_os = "macos")]
+pub const UI_FONT: &str = "Helvetica Neue";
 // Linux: common families; GPUI falls back to whatever sans font is installed.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub const NUM_FONT: &str = "DejaVu Sans";
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub const UI_FONT: &str = "Noto Sans";
 
 /// A theme: 8 greys (BG → TEXT) and 8 accents, in the order of the constants.

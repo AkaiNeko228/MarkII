@@ -75,7 +75,7 @@ pub struct PcInfo {
     pub error: Option<String>,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 const SCRIPT: &str = r#"
 $ErrorActionPreference='SilentlyContinue'
 $cs=Get-CimInstance Win32_ComputerSystem; $bb=Get-CimInstance Win32_BaseBoard; $bi=Get-CimInstance Win32_BIOS
@@ -101,7 +101,12 @@ pub fn collect() -> PcInfo {
     crate::pcinfo_linux::collect()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub fn collect() -> PcInfo {
+    crate::pcinfo_mac::collect()
+}
+
+#[cfg(windows)]
 pub fn collect() -> PcInfo {
     let mut cmd = std::process::Command::new("powershell");
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT]);

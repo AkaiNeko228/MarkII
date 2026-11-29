@@ -92,7 +92,7 @@ pub fn global() -> &'static Sensors {
 
 /// True when the PawnIO driver is installed (needed for CPU/board sensors).
 pub fn pawnio_installed() -> bool {
-    // Linux reads the sensor chips through the kernel: no extra driver needed.
+    // Linux and macOS read the sensors through the OS: no extra driver needed.
     if cfg!(not(windows)) {
         return true;
     }
@@ -199,10 +199,13 @@ impl Sensors {
         });
     }
 
-    /// Linux: read hwmon/sysfs in-process on a timer (no helper, no admin).
-    #[cfg(target_os = "linux")]
+    /// Linux (hwmon/sysfs) and macOS (SMC): read in-process on a timer (no helper, no admin).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn run(&'static self, interval_ms: u64, _admin: bool, gen: u64) -> Result<(), Status> {
+        #[cfg(target_os = "linux")]
         let mut r = crate::linux::Reader::new();
+        #[cfg(target_os = "macos")]
+        let mut r = crate::mac::Reader::new();
         while self.current(gen) {
             let sample = r.sample();
             {
@@ -218,7 +221,7 @@ impl Sensors {
         Ok(())
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     fn run(&'static self, _interval_ms: u64, _admin: bool, _gen: u64) -> Result<(), Status> {
         Err(Status::Failed("sistema não suportado".into()))
     }

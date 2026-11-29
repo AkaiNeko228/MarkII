@@ -12,7 +12,9 @@ use std::sync::{Mutex, OnceLock};
 const API: &str = "https://api.github.com/repos/AkaiNeko228/MarkII/releases/latest";
 #[cfg(windows)]
 const ASSET_SUFFIX: &str = "-windows-x64.zip";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const ASSET_SUFFIX: &str = "-macos-x64.zip";
+#[cfg(all(not(windows), not(target_os = "macos")))]
 const ASSET_SUFFIX: &str = "-linux-x64.tar.gz";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,7 +109,9 @@ pub fn can_install() -> bool {
 pub fn open_page(url: &str) {
     #[cfg(windows)]
     let _ = Command::new("explorer").arg(url).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(url).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     let _ = Command::new("xdg-open").arg(url).spawn();
 }
 

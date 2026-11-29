@@ -532,6 +532,8 @@ GPU: {}
                             }))
                             .child("⚙  Configurações"),
                     )
+                    .when(!cfg!(target_os = "macos"), |d| {
+                    d
                     .child(
                         div()
                             .id("open-rgb")
@@ -581,6 +583,7 @@ GPU: {}
                                 cx.notify();
                             }))
                             .child(if on { "◉  VR ligado · beta" } else { "○  VR · beta" })
+                    })
                     }),
             )
     }
@@ -599,7 +602,7 @@ GPU: {}
             .gap(px(14.))
             .text_size(px(11.))
             .text_color(c(DIM))
-            .child(src(if cfg!(windows) { "Windows" } else { "Linux" }, true, "carga · clocks · RAM · discos · rede"))
+            .child(src(if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else { "Linux" }, true, "carga · clocks · RAM · discos · rede"))
             // the sensor source may fill an Intel/AMD GPU after NVML failed: NVML is "on" only for NVIDIA
             .child({
                 let nv = t.gpu.error.is_none() && t.gpu.name.to_lowercase().contains("nvidia");
@@ -1258,6 +1261,8 @@ GPU: {}
                             cx.notify();
                         }))),
                     )
+                    .when(!cfg!(target_os = "macos"), |d| {
+                    d
                     .child(
                         div()
                             .flex()
@@ -1324,6 +1329,7 @@ GPU: {}
                         "Aparece quando o SteamVR está aberto (Quest via Link, Air Link ou Virtual Desktop, Index, Vive...). Não abre o SteamVR sozinho e fecha junto com o Mark II.",
                         MUTED,
                     ))
+                    })
                     .child(h3("Celular e óculos (app Android)"))
                     .child(toggle("t-remote", "Permitir o app Mark II na rede local (só leitura, com PIN)", s.remote_enabled, |s| s.remote_enabled = !s.remote_enabled))
                     .child({

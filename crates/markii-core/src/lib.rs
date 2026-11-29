@@ -10,9 +10,13 @@ pub mod lhm;
 pub mod log;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod pcinfo;
 #[cfg(target_os = "linux")]
 mod pcinfo_linux;
+#[cfg(target_os = "macos")]
+mod pcinfo_mac;
 pub mod ram;
 pub mod rgb;
 pub mod remote;
@@ -315,7 +319,7 @@ impl Collector {
 
         // Sensor sources, best first: LHM helper with admin, HWiNFO, LHM without admin.
         let sensors = lhm::global();
-        if !self.lhm_started && (cfg!(target_os = "linux") || lhm::helper_path().is_some()) {
+        if !self.lhm_started && (cfg!(any(target_os = "linux", target_os = "macos")) || lhm::helper_path().is_some()) {
             self.lhm_started = true;
             sensors.start(cfg.interval_ms, cfg.sensors_admin && lhm::pawnio_installed());
         }

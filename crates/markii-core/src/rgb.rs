@@ -645,10 +645,12 @@ impl Rgb {
         #[cfg(not(windows))]
         {
             let _ = admin;
+            #[cfg(target_os = "linux")]
             use std::os::unix::process::CommandExt;
             let mut cmd = std::process::Command::new(&exe);
             cmd.args(args);
             // the kernel kills OpenRGB when Mark II ends, even if Mark II crashes
+            #[cfg(target_os = "linux")]
             unsafe {
                 cmd.pre_exec(|| {
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);

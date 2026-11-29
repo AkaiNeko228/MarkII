@@ -133,7 +133,11 @@ pub fn reveal(p: &std::path::Path) {
         // raw: explorer wants /select,"path" (quotes only around the path, for spaces)
         let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg("-R").arg(p).spawn();
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let _ = std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(p)).spawn();
     }
