@@ -55,8 +55,10 @@ enum Api {
         return t
     }
 
-    static func snapshot(_ address: String, token: String) async throws -> Snap {
-        let d = try await call(address, "/v1/snapshot", token: token)
+    /// Reads the PC; when `device` is given, also tells the PC this device's status.
+    static func snapshot(_ address: String, token: String, device: [String: Any]? = nil) async throws -> Snap {
+        let body = device.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let d = try await call(address, "/v1/snapshot", token: token, body: body)
         return try JSONDecoder().decode(Snap.self, from: d)
     }
 }
@@ -87,6 +89,14 @@ struct Snap: Decodable {
     var alerts: [String] = []
     var cores: [Double] = []
     var disks: [Disk] = []
+    var vrBatteries: [VrBattery] = []
+
+    struct VrBattery: Decodable, Identifiable {
+        let name: String
+        let pct: Double
+        let charging: Bool
+        var id: String { name }
+    }
 
     struct Fan: Identifiable {
         let name: String
@@ -105,6 +115,7 @@ struct Snap: Decodable {
 
     enum K: String, CodingKey {
         case host, uptime, alerts, cores, disks, fans
+        case vrBatteries = "vr_batteries"
         case cpuName = "cpu_name", cpuLoad = "cpu_load", cpuTemp = "cpu_temp", cpuPower = "cpu_power", cpuMhz = "cpu_mhz"
         case gpuName = "gpu_name", gpuLoad = "gpu_load", gpuTemp = "gpu_temp", gpuHotspot = "gpu_hotspot"
         case gpuPower = "gpu_power", gpuClock = "gpu_clock", gpuFan = "gpu_fan"
@@ -136,7 +147,7 @@ struct Snap: Decodable {
         netTx = (try? c.decode(Double.self, forKey: .netTx)) ?? 0
         alerts = (try? c.decode([String].self, forKey: .alerts)) ?? []
         cores = (try? c.decode([Double].self, forKey: .cores)) ?? []
-        // fans: [["name", rpm], ...]; disks: [["C:", used, total], ...]
+        vrBatteries = (try? c.decode([VrBattery].self, forKey: .vrBatteries)) ?? []
         if var a = try? c.nestedUnkeyedContainer(forKey: .fans) {
             while !a.isAtEnd {
                 guard var f = try? a.nestedUnkeyedContainer(), let n = try? f.decode(String.self), let r = try? f.decode(Double.self) else { break }
