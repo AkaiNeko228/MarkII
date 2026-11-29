@@ -24,15 +24,22 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use view::Dashboard;
 
 pub fn notify(title: &str, body: &str) {
-    let _ = notify_rust::Notification::new().summary(title).body(body).show();
+    // On a separate thread: on macOS, showing a notification runs the main run loop and
+    // re-enters GPUI ("RefCell already borrowed") when called from the UI thread.
+    let (title, body) = (title.to_string(), body.to_string());
+    std::thread::spawn(move || {
+        let _ = notify_rust::Notification::new().summary(&title).body(&body).show();
+    });
 }
 
 /// Same file the Tauri build uses, so settings carry over.
-/// Windows: %APPDATA%, Linux: $XDG_CONFIG_HOME or ~/.config.
+/// Windows: %APPDATA%, macOS: ~/Library/Application Support, Linux: $XDG_CONFIG_HOME or ~/.config.
 fn config_path() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"));
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));

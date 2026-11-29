@@ -143,7 +143,18 @@ fn play_bytes(bytes: &'static [u8]) {
         use windows_sys::Win32::Media::Audio::{PlaySoundA, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
         PlaySoundA(bytes.as_ptr(), std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // afplay needs a file: write the WAV to a temp file, play it, remove it
+        std::thread::spawn(move || {
+            let p = std::env::temp_dir().join(format!("markii-sound-{}.wav", bytes.as_ptr() as usize));
+            if std::fs::write(&p, bytes).is_ok() {
+                let _ = std::process::Command::new("afplay").arg(&p).status();
+                let _ = std::fs::remove_file(&p);
+            }
+        });
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         use std::io::Write;
         use std::process::{Command, Stdio};
