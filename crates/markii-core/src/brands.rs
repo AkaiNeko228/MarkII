@@ -53,6 +53,7 @@ fn logo(key: &str) -> Option<&'static str> {
         "acer" => include_str!("../assets/logos/acer.svg"),
         "supermicro" => include_str!("../assets/logos/supermicro.svg"),
         "nzxt" => include_str!("../assets/logos/nzxt.svg"),
+        "apple" => include_str!("../assets/logos/apple.svg"),
         _ => return None,
     })
 }
@@ -237,6 +238,8 @@ pub fn board(maker: &str, product: &str) -> Brand {
         ("lenovo", "Lenovo")
     } else if m.contains("acer") {
         ("acer", "Acer")
+    } else if m.contains("apple") {
+        ("apple", "Apple")
     } else if m.contains("intel") {
         ("intel", "Intel")
     } else {
@@ -360,6 +363,7 @@ mod tests {
     fn boards_and_ram() {
         assert_eq!(board("ASUSTeK COMPUTER INC.", "ROG STRIX B550-F GAMING").key, "rog");
         assert_eq!(board("ASUSTeK COMPUTER INC.", "PRIME B450M-A").key, "asus");
+        assert_eq!(board("Apple", "MacBookPro9,2").key, "apple");
         assert_eq!(board("Micro-Star International Co., Ltd.", "MAG B550").key, "msi");
         let g = board("Gigabyte Technology Co., Ltd.", "B550M AORUS");
         assert!(g.key == "gigabyte" && g.svg.is_none());

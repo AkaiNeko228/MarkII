@@ -107,6 +107,10 @@ pub fn collect() -> PcInfo {
         if name.is_empty() { id } else { format!("{name} ({id})") }
     };
     info.board_maker = "Apple".into();
+    info.board = {
+        let id = text(h, "machine_model");
+        if id.is_empty() { sysctl("hw.model") } else { id.to_string() }
+    };
     info.bios = text(h, "boot_rom_version").to_string();
     let ver = run("sw_vers", &["-productVersion"]).unwrap_or_default();
     info.os = format!("macOS {ver}").trim().to_string();
