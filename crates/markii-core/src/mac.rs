@@ -140,8 +140,18 @@ fn gpu_load() -> Option<f64> {
     txt[i + 23..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
 
+/// Marketing name of the GPU, from system_profiler. A Mac with two GPUs lists the
+/// discrete one (AMD/NVIDIA) first here, since that is the one worth monitoring.
+fn gpu_name() -> String {
+    let Some(o) = Command::new("system_profiler").args(["SPDisplaysDataType", "-json"]).output().ok() else { return String::new() };
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_default();
+    let names: Vec<String> = v["SPDisplaysDataType"].as_array().into_iter().flatten().filter_map(|g| g["sppci_model"].as_str()).map(String::from).collect();
+    names.iter().find(|n| !n.contains("Intel")).or(names.first()).cloned().unwrap_or_default()
+}
+
 pub struct Reader {
     smc: Option<Smc>,
+    gpu_name: String,
 }
 
 impl Default for Reader {
@@ -152,7 +162,7 @@ impl Default for Reader {
 
 impl Reader {
     pub fn new() -> Self {
-        Self { smc: Smc::open() }
+        Self { smc: Smc::open(), gpu_name: gpu_name() }
     }
 
     pub fn sample(&mut self) -> Sample {
@@ -167,11 +177,14 @@ impl Reader {
                 let Some(t) = smc.read(&format!("TC{hex}C")).filter(|v| plausible(*v)) else { continue };
                 cpu.s.push(s("Temperature", format!("CPU Core #{}", n + 1), Some(t)));
             }
-            let mut g = Hw { t: "GpuIntel".into(), n: "GPU".into(), id: "/gpu/0".into(), ..Default::default() };
+            let name = if self.gpu_name.is_empty() { "GPU".to_string() } else { self.gpu_name.clone() };
+            let kind = if name.contains("AMD") || name.contains("Radeon") { "GpuAmd" } else { "GpuIntel" };
+            let mut g = Hw { t: kind.into(), n: name, id: "/gpu/0".into(), ..Default::default() };
             let gt = ["TG0P", "TG0D", "TGDD", "TG1D"].iter().find_map(|k| smc.read(k).filter(|v| plausible(*v)));
             g.s.push(s("Temperature", "GPU Core", gt));
             g.s.push(s("Load", "GPU Core", gpu_load()));
-            if gt.is_some() || g.s[1].v.is_some() {
+            // always listed when the system knows a GPU, even if no sensor answers
+            if gt.is_some() || g.s[1].v.is_some() || !self.gpu_name.is_empty() {
                 hw.push(g);
             }
             let mut b = Hw { t: "SuperIO".into(), n: "SMC".into(), id: "/smc/0".into(), ..Default::default() };

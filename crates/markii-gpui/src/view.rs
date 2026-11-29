@@ -606,7 +606,13 @@ GPU: {}
             // the sensor source may fill an Intel/AMD GPU after NVML failed: NVML is "on" only for NVIDIA
             .child({
                 let nv = t.gpu.error.is_none() && t.gpu.name.to_lowercase().contains("nvidia");
-                src("NVML", nv, if nv { "GPU" } else { "sem GPU NVIDIA" })
+                if cfg!(target_os = "macos") {
+                    // no NVML on the Mac: the GPU comes from the SMC and IOAccelerator
+                    let ok = t.gpu.error.is_none() && !t.gpu.name.is_empty();
+                    src("GPU", ok, if ok { "temperatura · carga (SMC)" } else { "não detectada" })
+                } else {
+                    src("NVML", nv, if nv { "GPU" } else { "sem GPU NVIDIA" })
+                }
             })
             .child(src(
                 "Sensores",
