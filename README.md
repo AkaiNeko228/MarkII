@@ -2,10 +2,10 @@
 
 Painel escuro, em tempo real, do que acontece dentro do seu PC: a CPU com cada núcleo, a placa de vídeo com VRM, memória e ventoinhas, as temperaturas, os discos, a rede e os alertas. Tudo desenhado direto na GPU, sem navegador embutido, em Rust. Roda no **Windows**, no **Linux** e no **Mac**, e o celular, o iPhone e os óculos de VR leem o PC pela rede local.
 
-<!-- CAPTURAS: coloque docs/img/windows.png e docs/img/mac.png e troque este comentário por:
-| Windows | Mac |
-|---|---|
-| ![Mark II no Windows](docs/img/windows.png) | ![Mark II no Mac](docs/img/mac.png) |
+![Mark II no Mac](docs/img/mac.png)
+
+<!-- Captura do Windows: salve como docs/img/windows.png e acrescente aqui:
+![Mark II no Windows](docs/img/windows.png)
 -->
 
 ## Onde roda
