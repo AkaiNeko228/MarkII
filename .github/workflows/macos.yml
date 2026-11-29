@@ -1,8 +1,8 @@
 # Builds the native (GPUI) Mark II for macOS Intel (x86_64).
 # - push to the "mac" branch or manual run: build + artifact
 # - release published: build and attach the .zip to that release
-# The Intel runner labels keep being retired, so this cross-builds
-# x86_64-apple-darwin on an Apple Silicon runner (macos-14).
+# macos-15-intel is the last Intel runner GitHub offers. The Apple Silicon
+# runner (macos-14) is not available to this repository.
 name: macos
 
 on:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   gpui:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +29,6 @@ jobs:
 
       - name: Test core
         run: cargo test -p markii-core --lib --target x86_64-apple-darwin
-        # the x86_64 test binary runs on Apple Silicon through Rosetta
 
       - name: Package (release build, unsigned .app)
         id: pkg
