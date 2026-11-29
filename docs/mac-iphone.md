@@ -17,6 +17,11 @@ cargo build -p markii-gpui --release
 
 If the build stops on Metal shader compilation, check that the full Xcode is selected (`sudo xcode-select -s /Applications/Xcode.app`).
 
+**The borrowed Mac runs macOS 13.7 Ventura (Intel).**
+- The App Store only offers Xcode versions that need a newer macOS. On Ventura, the newest Xcode is **15.2**. Download it from developer.apple.com/download/all with the free Apple ID (`Xcode_15.2.xip`), unpack it, and move it to `/Applications`.
+- Xcode 15.2 ships the iOS 17.2 SDK. An iPhone on a much newer iOS may refuse apps from it ("iOS version not supported"). Try this early with an empty SwiftUI app. If it fails, the iPhone app has to be built on a Mac with a newer macOS.
+- Build the Mac app with `MACOSX_DEPLOYMENT_TARGET=13.0` so it runs on Ventura and later.
+
 ## 1. Mac app (Intel)
 
 GPUI runs on macOS natively. The gaps are the platform-specific parts. Today they are either `cfg(windows)` or `cfg(target_os = "linux")`, and some `cfg(not(target_os = "linux"))` branches assume Windows.
@@ -37,7 +42,7 @@ Packaging:
 - Build a `Mark II.app` bundle: `Info.plist`, an icon made from `app-icon.svg`, and the binary in `Contents/MacOS`.
 - Zip it as `MarkII-vX.Y.Z-macos-x64.zip`.
 - It is unsigned: the first time, the user right-clicks it and picks **Abrir**.
-- Add a `macos.yml` workflow on a `macos-13` (Intel) runner that attaches the zip to releases, like `linux.yml`.
+- Add a `macos.yml` workflow that attaches the zip to releases, like `linux.yml`. GitHub retired the `macos-13` runner. Use an Intel runner label that still exists (check the GitHub docs), or build `--target x86_64-apple-darwin` on an Apple Silicon runner.
 
 Done when:
 - Mark II opens on the Mac and shows CPU load, temperature, RAM, disks and fans.
