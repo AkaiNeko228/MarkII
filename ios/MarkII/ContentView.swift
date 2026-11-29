@@ -5,9 +5,52 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            T.bg.ignoresSafeArea()
+            store.pal.bg.ignoresSafeArea()
             if store.paired { Dashboard() } else { PairView() }
         }
+    }
+}
+
+// MARK: - formatting (same as PanelView.kt)
+
+enum Fmt {
+    static func gb(_ b: Double) -> String {
+        let g = b / 1_073_741_824
+        return g >= 10 ? String(format: "%.0f", g) : String(format: "%.1f", g)
+    }
+
+    static func rate(_ bps: Double) -> String {
+        var v = bps
+        let u = ["B/s", "KB/s", "MB/s", "GB/s"]
+        var i = 0
+        while v >= 1000 && i < u.count - 1 { v /= 1024; i += 1 }
+        return (v >= 100 || i == 0 ? String(format: "%.0f", v) : String(format: "%.1f", v)) + " " + u[i]
+    }
+
+    static func opt(_ v: Double?, _ unit: String) -> String {
+        v.map { String(format: "%.0f", $0) + unit } ?? "—"
+    }
+
+    static func pct(_ v: Double) -> String { String(format: "%.0f%%", v) }
+
+    static func uptime(_ s: Int64) -> String {
+        let h = s / 3600
+        return h >= 24 ? "\(h / 24)d \(h % 24)h" : "\(h)h \(s % 3600 / 60)m"
+    }
+
+    static func gpuShort(_ s: Snap) -> String {
+        let t = s.gpuName.replacingOccurrences(of: "NVIDIA ", with: "").replacingOccurrences(of: "AMD ", with: "")
+            .replacingOccurrences(of: "GeForce ", with: "")
+        return t.isEmpty ? "GPU" : t
+    }
+
+    static func cpuShort(_ s: Snap) -> String {
+        var t = s.cpuName.replacingOccurrences(of: "(R)", with: "").replacingOccurrences(of: "(TM)", with: "")
+            .replacingOccurrences(of: "CPU", with: "")
+        t = String(t.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        t = t.split(whereSeparator: { $0 == " " }).joined(separator: " ").replacingOccurrences(of: " Processor", with: "")
+        t = t.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "CPU" : t
     }
 }
 
@@ -16,256 +59,542 @@ struct ContentView: View {
 struct PairView: View {
     @EnvironmentObject var store: Store
     @State private var pin = ""
+    @State private var themes = false
+    private var p: Palette { store.pal }
+
+    private var ready: Bool { !store.busy && !store.address.isEmpty && pin.count == 6 }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Mark II").font(.system(size: 34, weight: .bold)).foregroundColor(T.text)
-                Text("Veja o seu PC pelo iPhone, na mesma rede Wi-Fi.").foregroundColor(T.muted)
+            VStack(spacing: 14) {
+                Text("MARK II").font(.system(size: 28, weight: .bold)).foregroundColor(p.amber)
+                Text("No PC, abra o Mark II > Configurações > Celular e óculos, ligue a opção e use o endereço e o PIN mostrados.")
+                    .font(.system(size: 15)).foregroundColor(p.muted).multilineTextAlignment(.center)
+                    .padding(.bottom, 4)
 
-                card {
-                    Text("1. No PC, abra Configurações do Mark II e ligue \"Permitir o app Mark II na rede local\".")
-                    Text("2. Digite o endereço que ele mostra e o PIN de 6 dígitos.")
-                }
-
-                field("Endereço do PC", text: $store.address, placeholder: "192.168.0.10", keyboard: .numbersAndPunctuation)
-                field("PIN", text: $pin, placeholder: "123456", keyboard: .numberPad)
-
-                if let e = store.error {
-                    Text(e).foregroundColor(T.red).font(.callout)
-                }
+                field("endereço (ex.: 192.168.0.10:47820)", text: $store.address, keyboard: .URL)
+                field("PIN (6 dígitos)", text: $pin, keyboard: .numberPad)
 
                 Button {
                     Task { await store.pair(pin: pin) }
                 } label: {
-                    HStack {
-                        if store.busy { ProgressView().tint(T.bg) }
-                        Text(store.busy ? "Conectando…" : "Parear").fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(T.amber)
-                    .foregroundColor(T.bg)
-                    .cornerRadius(10)
+                    Text(store.busy ? "conectando…" : "Conectar")
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
+                        .background(p.amber).foregroundColor(p.bg).cornerRadius(24)
                 }
-                .disabled(store.busy || store.address.isEmpty || pin.count != 6)
-                .opacity(store.busy || store.address.isEmpty || pin.count != 6 ? 0.5 : 1)
+                .disabled(!ready).opacity(ready ? 1 : 0.5)
+                .padding(.top, 6)
+
+                if let e = store.error {
+                    Text(e).font(.system(size: 15)).foregroundColor(p.red).multilineTextAlignment(.center)
+                }
+
+                Toggle("Mostrar a bateria e o status deste aparelho no Mark II do PC", isOn: $store.shareDevice)
+                    .font(.system(size: 15)).foregroundColor(p.muted).tint(p.amber)
+                    .padding(.top, 8)
+
+                Button { themes = true } label: {
+                    Text("Tema").foregroundColor(p.text).padding(.horizontal, 24).padding(.vertical, 10)
+                        .background(p.panel2).cornerRadius(20)
+                }
+                .padding(.top, 8)
             }
-            .padding(20)
+            .padding(28)
         }
+        .confirmationDialog("Tema", isPresented: $themes) { themeButtons(store) }
     }
 
-    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) { c() }
-            .font(.callout)
-            .foregroundColor(T.muted)
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(T.panel)
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(T.line))
-            .cornerRadius(10)
-    }
-
-    private func field(_ title: String, text: Binding<String>, placeholder: String, keyboard: UIKeyboardType) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.footnote).foregroundColor(T.muted)
-            TextField(placeholder, text: text)
+    private func field(_ placeholder: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
+        VStack(spacing: 0) {
+            TextField("", text: text, prompt: Text(placeholder).foregroundColor(p.muted))
                 .keyboardType(keyboard)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .padding(12)
-                .background(T.panel2)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(T.line))
-                .cornerRadius(8)
-                .foregroundColor(T.text)
+                .foregroundColor(p.text)
+                .padding(.vertical, 8)
+            Rectangle().fill(p.amber).frame(height: 1.5)
         }
     }
 }
 
-// MARK: - dashboard
+@MainActor @ViewBuilder
+func themeButtons(_ store: Store) -> some View {
+    ForEach(Themes.all, id: \.key) { t in
+        Button((t.key == store.themeKey ? "✓ " : "") + t.name) { store.themeKey = t.key }
+    }
+    Button("Fechar", role: .cancel) {}
+}
+
+// MARK: - tabs
 
 struct Dashboard: View {
     @EnvironmentObject var store: Store
+    @State private var tab = 0
+    private var p: Palette { store.pal }
+
+    private let names = [("◉", "Painel"), ("▤", "Detalhes"), ("▯", "Este aparelho"), ("⚙", "Ajustes")]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                switch tab {
+                case 0: PanelTab()
+                case 1: ListTab { DetailsList() }
+                case 2: ListTab { DeviceList() }
+                default: ListTab { SettingsList() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            HStack(spacing: 0) {
+                ForEach(names.indices, id: \.self) { i in
+                    Button { tab = i } label: {
+                        VStack(spacing: 2) {
+                            Text(names[i].0).font(.system(size: 17))
+                            Text(names[i].1).font(.system(size: 12))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .foregroundColor(tab == i ? p.amber : p.muted)
+                    }
+                }
+            }
+            .padding(.top, 8).padding(.bottom, 4)
+            .background(p.panel.ignoresSafeArea(edges: .bottom))
+        }
+    }
+}
+
+struct ListTab<C: View>: View {
+    @ViewBuilder let content: () -> C
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                header
-                if let s = store.snap {
-                    ForEach(s.alerts, id: \.self) { a in
-                        Text("⚠ \(a)")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(T.red.opacity(0.12))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(T.red.opacity(0.5)))
-                            .cornerRadius(10)
-                            .foregroundColor(T.red)
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - "Painel" tab
+
+struct PanelTab: View {
+    @EnvironmentObject var store: Store
+    private var p: Palette { store.pal }
+
+    var body: some View {
+        GeometryReader { g in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    if let s = store.snap {
+                        if g.size.height > g.size.width * 1.1 { portrait(s) } else { lying(s) }
+                    } else {
+                        Text(store.live).font(.system(size: 17)).foregroundColor(p.muted).padding(.top, 20)
                     }
-                    cpu(s)
-                    gpu(s)
-                    ram(s)
-                    if !s.fans.isEmpty { fans(s) }
-                    if !s.disks.isEmpty { disks(s) }
-                } else {
-                    ProgressView().tint(T.amber).padding(.top, 40)
                 }
-                if let e = store.error {
-                    Text(e).font(.footnote).foregroundColor(T.orange)
-                }
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
             }
-            .padding(16)
         }
     }
 
     private var header: some View {
+        let live = store.live == "ao vivo"
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                (Text("MARK ").foregroundColor(p.text) + Text("II").foregroundColor(p.amber))
+                    .font(.system(size: 24, weight: .bold))
+                Spacer()
+                Text((live ? "● " : "") + store.live)
+                    .font(.system(size: 12)).foregroundColor(live ? p.green : p.muted)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            if let s = store.snap {
+                Text("\(s.host) · ligado há \(Fmt.uptime(s.uptime))")
+                    .font(.system(size: 13)).foregroundColor(p.muted).lineLimit(1)
+            }
+        }
+    }
+
+    private var deviceLine: String {
+        var parts: [String] = []
+        if let n = store.device["name"] as? String, !n.isEmpty { parts.append(n) }
+        if let b = store.device["battery"] as? Double { parts.append("bateria " + Fmt.pct(b)) }
+        return parts.joined(separator: " · ")
+    }
+
+    // standing phone: three rings and cards
+    @ViewBuilder
+    private func portrait(_ s: Snap) -> some View {
+        let gpu = s.gpuLoad ?? 0
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.snap?.host.isEmpty == false ? store.snap!.host : "Mark II")
-                    .font(.title2.weight(.bold)).foregroundColor(T.text)
-                Text(store.error == nil ? "● ao vivo" : "○ sem conexão")
-                    .font(.footnote).foregroundColor(store.error == nil ? T.green : T.orange)
-            }
-            Spacer()
-            Button("Desparear") { store.forget() }
-                .font(.footnote).foregroundColor(T.muted)
+            Ring(pct: s.cpuLoad, color: p.indigo, label: "CPU", p: p).frame(maxWidth: .infinity)
+            Ring(pct: gpu, color: p.green, label: "GPU", p: p).frame(maxWidth: .infinity)
+            Ring(pct: s.ramPct, color: p.amber, label: "RAM", p: p).frame(maxWidth: .infinity)
         }
-    }
+        .padding(.vertical, 6)
 
-    private func cpu(_ s: Snap) -> some View {
-        Panel(title: "CPU", subtitle: s.cpuName, accent: T.indigo) {
-            Meter(label: "Carga", pct: s.cpuLoad, text: String(format: "%.0f%%", s.cpuLoad), color: T.indigo)
-            Stats([
-                ("Temperatura", s.cpuTemp.map { String(format: "%.0f °C", $0) }),
-                ("Potência", s.cpuPower.map { String(format: "%.0f W", $0) }),
-                ("Clock", s.cpuMhz > 0 ? "\(s.cpuMhz) MHz" : nil),
-            ])
-            if !s.cores.isEmpty {
-                HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(Array(s.cores.enumerated()), id: \.offset) { _, v in
-                        RoundedRectangle(cornerRadius: 2).fill(T.indigo)
-                            .frame(height: max(3, 40 * v / 100)).frame(maxWidth: .infinity)
-                    }
+        Card(p: p) {
+            HStack {
+                Text("CPU · \(Fmt.cpuShort(s))").font(.system(size: 13)).foregroundColor(p.muted).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(Fmt.opt(s.cpuTemp, " °C")).font(.system(size: 14, weight: .bold)).foregroundColor(p.tempCol(s.cpuTemp))
+            }
+            Text("\(Fmt.opt(s.cpuPower, " W"))  ·  " + String(format: "%.1f GHz", Double(s.cpuMhz) / 1000))
+                .font(.system(size: 13)).foregroundColor(p.text)
+            Spark(data: store.hist, color: p.indigo).frame(height: 30)
+        }
+
+        Card(p: p) {
+            HStack {
+                Text("GPU · \(Fmt.gpuShort(s))").font(.system(size: 13)).foregroundColor(p.muted).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(Fmt.opt(s.gpuTemp, " °C")).font(.system(size: 14, weight: .bold)).foregroundColor(p.tempCol(s.gpuTemp))
+            }
+            Text(Fmt.opt(s.gpuPower, " W") + vram(s, "  ·  VRAM ", " / "))
+                .font(.system(size: 13)).foregroundColor(p.text).lineLimit(1).minimumScaleFactor(0.7)
+            Bar(pct: gpu, color: p.green, track: p.line, height: 8)
+        }
+
+        Card(p: p) {
+            HStack {
+                Text("↓ \(Fmt.rate(s.netRx))   ↑ \(Fmt.rate(s.netTx))").font(.system(size: 13)).foregroundColor(p.cyan)
+                Spacer()
+                if let f = s.fans.first {
+                    Text(String(format: "fan %.0f rpm", f.rpm)).font(.system(size: 13)).foregroundColor(p.muted)
                 }
-                .frame(height: 40, alignment: .bottom)
             }
         }
+
+        alertStrip(s)
     }
 
-    private func gpu(_ s: Snap) -> some View {
-        Panel(title: "GPU", subtitle: s.gpuName, accent: T.green) {
-            if let l = s.gpuLoad {
-                Meter(label: "Carga", pct: l, text: String(format: "%.0f%%", l), color: T.green)
+    // lying (landscape): three big columns
+    @ViewBuilder
+    private func lying(_ s: Snap) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            column("CPU", s.cpuLoad, p.indigo, "\(Fmt.opt(s.cpuTemp, " °C")) · \(Fmt.opt(s.cpuPower, " W"))", p.tempCol(s.cpuTemp))
+            column("GPU", s.gpuLoad ?? 0, p.green,
+                   "\(Fmt.opt(s.gpuTemp, " °C")) · \(Fmt.opt(s.gpuPower, " W"))" + vram(s, " · ", "/"), p.tempCol(s.gpuTemp))
+            column("RAM", s.ramPct, p.amber, "\(Fmt.gb(s.ramUsed)) / \(Fmt.gb(s.ramTotal)) GB", p.muted)
+        }
+        HStack(spacing: 12) {
+            Card(p: p) {
+                Text("↓ \(Fmt.rate(s.netRx))   ↑ \(Fmt.rate(s.netTx))").font(.system(size: 14)).foregroundColor(p.cyan)
             }
-            Stats([
-                ("Temperatura", s.gpuTemp.map { String(format: "%.0f °C", $0) }),
-                ("Hot spot", s.gpuHotspot.map { String(format: "%.0f °C", $0) }),
-                ("Potência", s.gpuPower.map { String(format: "%.0f W", $0) }),
-                ("Clock", s.gpuClock.map { String(format: "%.0f MHz", $0) }),
-                ("Ventoinha", s.gpuFan.map { String(format: "%.0f%%", $0) }),
-            ])
-            if let u = s.vramUsed, let t = s.vramTotal, t > 0 {
-                Meter(label: "VRAM", pct: u * 100 / t, text: "\(bytes(u)) / \(bytes(t))", color: T.green)
-            }
-        }
-    }
-
-    private func ram(_ s: Snap) -> some View {
-        Panel(title: "Memória", subtitle: "", accent: T.cyan) {
-            Meter(label: "Em uso", pct: s.ramPct, text: "\(bytes(s.ramUsed)) / \(bytes(s.ramTotal))", color: T.cyan)
-            Stats([("Rede ↓", rate(s.netRx)), ("Rede ↑", rate(s.netTx))])
-        }
-    }
-
-    private func fans(_ s: Snap) -> some View {
-        Panel(title: "Ventoinhas", subtitle: "", accent: T.amber) {
-            Stats(s.fans.map { ($0.name, String(format: "%.0f rpm", $0.rpm)) })
-        }
-    }
-
-    private func disks(_ s: Snap) -> some View {
-        Panel(title: "Discos", subtitle: "", accent: T.orange) {
-            ForEach(s.disks) { d in
-                Meter(label: d.name, pct: d.total > 0 ? d.used * 100 / d.total : 0, text: "\(bytes(d.used)) / \(bytes(d.total))", color: T.orange)
+            Card(p: p) {
+                Text(deviceLine.isEmpty ? s.fans.prefix(2).map { "\($0.name.split(separator: " ").first ?? "") " + String(format: "%.0f rpm", $0.rpm) }.joined(separator: "  ") : deviceLine)
+                    .font(.system(size: 14)).foregroundColor(p.muted).lineLimit(1)
             }
         }
+        alertStrip(s)
     }
 
-    private func bytes(_ v: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(v), countStyle: .binary)
+    private func column(_ name: String, _ pct: Double, _ color: Color, _ detail: String, _ dcol: Color) -> some View {
+        Card(p: p) {
+            Text(name).font(.system(size: 14)).foregroundColor(p.muted)
+            Text(Fmt.pct(pct)).font(.system(size: 36, weight: .bold)).foregroundColor(p.text)
+            Bar(pct: pct, color: color, track: p.line, height: 8)
+            Text(detail).font(.system(size: 13)).foregroundColor(dcol).lineLimit(1).minimumScaleFactor(0.6)
+        }
     }
 
-    private func rate(_ v: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(v), countStyle: .binary) + "/s"
+    private func vram(_ s: Snap, _ pre: String, _ mid: String) -> String {
+        if let u = s.vramUsed, let t = s.vramTotal, t > 0 {
+            return pre + Fmt.gb(u) + mid + Fmt.gb(t) + " GB"
+        }
+        return ""
+    }
+
+    @ViewBuilder
+    private func alertStrip(_ s: Snap) -> some View {
+        if !s.alerts.isEmpty {
+            Text("⚠ " + s.alerts.joined(separator: " · "))
+                .font(.system(size: 13)).foregroundColor(p.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14).background(p.alertBg).cornerRadius(14)
+        }
     }
 }
 
-// MARK: - pieces
+// MARK: - drawing pieces
 
-struct Panel<C: View>: View {
-    let title: String
-    let subtitle: String
-    let accent: Color
+struct Card<C: View>: View {
+    let p: Palette
     @ViewBuilder let content: () -> C
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 4, height: 16)
-                Text(title).font(.headline).foregroundColor(T.text)
-                Spacer()
-            }
-            if !subtitle.isEmpty {
-                Text(subtitle).font(.caption).foregroundColor(T.muted).lineLimit(2)
-            }
-            content()
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(T.panel)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(T.line))
-        .cornerRadius(12)
+        VStack(alignment: .leading, spacing: 8) { content() }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(p.panel)
+            .cornerRadius(14)
     }
 }
 
-struct Meter: View {
-    let label: String
+struct Ring: View {
     let pct: Double
-    let text: String
     let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(label).font(.footnote).foregroundColor(T.muted)
-                Spacer()
-                Text(text).font(.footnote.monospacedDigit()).foregroundColor(T.text)
-            }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(T.panel2)
-                    Capsule().fill(color).frame(width: g.size.width * min(max(pct, 0), 100) / 100)
-                }
-            }
-            .frame(height: 6)
-        }
-    }
-}
-
-struct Stats: View {
-    let rows: [(String, String?)]
-    init(_ rows: [(String, String?)]) { self.rows = rows }
+    let label: String
+    let p: Palette
 
     var body: some View {
         VStack(spacing: 6) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                if let v = r.1 {
-                    HStack {
-                        Text(r.0).font(.footnote).foregroundColor(T.muted)
-                        Spacer()
-                        Text(v).font(.footnote.monospacedDigit()).foregroundColor(T.text)
+            ZStack {
+                Circle().stroke(p.line, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                Circle().trim(from: 0, to: CGFloat(min(max(pct, 0), 100) / 100))
+                    .stroke(color, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(Fmt.pct(pct)).font(.system(size: 19, weight: .bold)).foregroundColor(p.text)
+            }
+            .frame(width: 84, height: 84)
+            Text(label).font(.system(size: 13)).foregroundColor(p.muted)
+        }
+    }
+}
+
+struct Bar: View {
+    let pct: Double
+    let color: Color
+    let track: Color
+    var height: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(track)
+                Capsule().fill(color).frame(width: g.size.width * CGFloat(min(max(pct, 0), 100) / 100))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// The last 30 CPU loads as thin bars.
+struct Spark: View {
+    let data: [Double]
+    let color: Color
+
+    var body: some View {
+        let d = Array(data.suffix(30))
+        GeometryReader { g in
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<30, id: \.self) { i in
+                    let k = i - (30 - d.count)
+                    Rectangle()
+                        .fill(k >= 0 ? color : Color.clear)
+                        .frame(height: k >= 0 ? g.size.height * CGFloat(min(max(d[k], 2), 100) / 100) : 0)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+}
+
+// MARK: - list building blocks (the "Detalhes", "Este aparelho" and "Ajustes" tabs)
+
+struct Section_: View {
+    @EnvironmentObject var store: Store
+    let title: String
+    var body: some View {
+        Text(title.uppercased())
+            .font(.system(size: 12, weight: .bold)).tracking(1)
+            .foregroundColor(store.pal.amber)
+            .padding(.top, 18).padding(.bottom, 6)
+    }
+}
+
+struct KV: View {
+    @EnvironmentObject var store: Store
+    let k: String
+    let v: String
+    var color: Color?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(k).foregroundColor(store.pal.muted)
+            Spacer(minLength: 8)
+            Text(v).foregroundColor(color ?? store.pal.text).multilineTextAlignment(.trailing)
+        }
+        .font(.system(size: 15))
+        .padding(.vertical, 5)
+    }
+}
+
+struct BarRow: View {
+    @EnvironmentObject var store: Store
+    let k: String
+    let pct: Double
+    let color: Color
+    let right: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            KV(k: k, v: right)
+            Bar(pct: pct, color: color, track: store.pal.line, height: 8).padding(.bottom, 4)
+        }
+    }
+}
+
+struct Note: View {
+    @EnvironmentObject var store: Store
+    let t: String
+    var color: Color?
+
+    var body: some View {
+        Text(t).font(.system(size: 14)).foregroundColor(color ?? store.pal.muted)
+            .padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct DetailsList: View {
+    @EnvironmentObject var store: Store
+    private var p: Palette { store.pal }
+
+    var body: some View {
+        if let s = store.snap {
+            Section_(title: "Processador")
+            Note(t: s.cpuName.trimmingCharacters(in: .whitespaces), color: p.text)
+            BarRow(k: "Uso", pct: s.cpuLoad, color: p.indigo, right: Fmt.pct(s.cpuLoad))
+            KV(k: "Temperatura", v: Fmt.opt(s.cpuTemp, " °C"), color: p.tempCol(s.cpuTemp))
+            KV(k: "Consumo", v: Fmt.opt(s.cpuPower, " W"))
+            KV(k: "Clock médio", v: String(format: "%.2f GHz", Double(s.cpuMhz) / 1000))
+
+            if !s.cores.isEmpty {
+                Section_(title: "Threads (\(s.cores.count))")
+                let rows = stride(from: 0, to: s.cores.count, by: 2).map { Array(s.cores[$0..<min($0 + 2, s.cores.count)]) }
+                ForEach(rows.indices, id: \.self) { r in
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(rows[r].indices, id: \.self) { k in
+                            BarRow(k: "T\(r * 2 + k)", pct: rows[r][k], color: p.indigo, right: Fmt.pct(rows[r][k]))
+                        }
+                        if rows[r].count == 1 { Color.clear.frame(maxWidth: .infinity) }
                     }
                 }
             }
+
+            Section_(title: "Placa de vídeo")
+            Note(t: s.gpuName.trimmingCharacters(in: .whitespaces).isEmpty ? "GPU" : s.gpuName.trimmingCharacters(in: .whitespaces), color: p.text)
+            BarRow(k: "Uso", pct: s.gpuLoad ?? 0, color: p.green, right: Fmt.opt(s.gpuLoad, "%"))
+            KV(k: "Temperatura", v: Fmt.opt(s.gpuTemp, " °C"), color: p.tempCol(s.gpuTemp))
+            if let h = s.gpuHotspot { KV(k: "Hotspot", v: Fmt.opt(h, " °C"), color: p.tempCol(h)) }
+            KV(k: "Consumo", v: Fmt.opt(s.gpuPower, " W"))
+            if let c = s.gpuClock { KV(k: "Clock", v: String(format: "%.0f MHz", c)) }
+            if let f = s.gpuFan { KV(k: "Ventoinha", v: String(format: "%.0f%%", f)) }
+            if let u = s.vramUsed, let t = s.vramTotal, t > 0 {
+                BarRow(k: "VRAM", pct: u * 100 / t, color: p.green, right: "\(Fmt.gb(u)) / \(Fmt.gb(t)) GB")
+            }
+
+            if !s.vrBatteries.isEmpty {
+                Section_(title: "SteamVR")
+                ForEach(s.vrBatteries) { b in
+                    BarRow(k: b.charging ? "\(b.name) · carregando" : b.name, pct: b.pct,
+                           color: b.pct <= 15 ? p.red : (b.pct <= 30 ? p.amber : p.green), right: Fmt.pct(b.pct))
+                }
+            }
+
+            Section_(title: "Memória")
+            BarRow(k: "RAM", pct: s.ramPct, color: p.amber, right: "\(Fmt.gb(s.ramUsed)) / \(Fmt.gb(s.ramTotal)) GB")
+
+            if !s.disks.isEmpty {
+                Section_(title: "Discos")
+                ForEach(s.disks) { d in
+                    let pct = d.total > 0 ? d.used * 100 / d.total : 0
+                    BarRow(k: d.name, pct: pct, color: pct >= 90 ? p.red : p.cyan, right: "\(Fmt.gb(d.used)) / \(Fmt.gb(d.total)) GB")
+                }
+            }
+
+            if !s.fans.isEmpty {
+                Section_(title: "Ventoinhas")
+                ForEach(s.fans) { f in KV(k: f.name, v: String(format: "%.0f rpm", f.rpm)) }
+            }
+
+            Section_(title: "Rede e sistema")
+            KV(k: "Download", v: Fmt.rate(s.netRx), color: p.cyan)
+            KV(k: "Upload", v: Fmt.rate(s.netTx), color: p.cyan)
+            KV(k: "Ligado há", v: Fmt.uptime(s.uptime))
+
+            if !s.alerts.isEmpty {
+                Section_(title: "Alertas")
+                ForEach(s.alerts, id: \.self) { Note(t: "⚠ \($0)", color: p.red) }
+            }
+        } else {
+            Note(t: store.live)
         }
+    }
+}
+
+struct DeviceList: View {
+    @EnvironmentObject var store: Store
+    private var p: Palette { store.pal }
+
+    var body: some View {
+        let d = store.device
+        Section_(title: (d["name"] as? String) ?? DeviceInfo.name())
+        if let b = d["battery"] as? Double {
+            let charging = d["charging"] as? Bool ?? false
+            BarRow(k: "Bateria", pct: b, color: b <= 15 ? p.red : (b <= 30 ? p.orange : p.green),
+                   right: Fmt.pct(b) + (charging ? " · carregando" : ""))
+        }
+        if let t = d["thermal"] as? Int {
+            let (txt, col): (String, Color) = {
+                switch t {
+                case 0: return ("normal", p.green)
+                case 1: return ("morno", p.green)
+                case 2: return ("quente", p.yellow)
+                case 3: return ("muito quente", p.orange)
+                default: return ("crítico", p.red)
+                }
+            }()
+            KV(k: "Aquecimento", v: txt, color: col)
+        }
+        if let t = d["ram_total"] as? Double, let u = d["ram_used"] as? Double {
+            BarRow(k: "Memória", pct: t > 0 ? u * 100 / t : 0, color: p.amber, right: "\(Fmt.gb(u)) / \(Fmt.gb(t)) GB")
+        }
+        if let t = d["storage_total"] as? Double, let f = d["storage_free"] as? Double {
+            BarRow(k: "Armazenamento", pct: t > 0 ? (t - f) * 100 / t : 0, color: p.cyan,
+                   right: "\(Fmt.gb(f)) GB livres de \(Fmt.gb(t))")
+        }
+        if let u = d["uptime"] as? Int { KV(k: "Ligado há", v: Fmt.uptime(Int64(u))) }
+        Note(t: store.shareDevice
+             ? "Estes números também aparecem no Mark II do PC (dá para desligar em Ajustes)."
+             : "Não estão sendo enviados ao PC (ligue em Ajustes).")
+        Note(t: "O iOS não deixa apps ler o sinal do Wi-Fi nem a temperatura do processador.", color: p.dim)
+    }
+}
+
+struct SettingsList: View {
+    @EnvironmentObject var store: Store
+    @State private var themes = false
+    private var p: Palette { store.pal }
+
+    var body: some View {
+        Section_(title: "Conexão")
+        KV(k: "PC", v: store.snap?.host ?? "—")
+        KV(k: "Endereço", v: store.address)
+        KV(k: "Situação", v: store.live, color: store.live == "ao vivo" ? p.green : p.muted)
+
+        Section_(title: "Aparência")
+        KV(k: "Tema", v: p.name)
+        pill("Trocar tema", p.text) { themes = true }
+
+        Section_(title: "Privacidade")
+        Toggle("Mostrar a bateria e o status deste aparelho no Mark II do PC", isOn: $store.shareDevice)
+            .font(.system(size: 15)).foregroundColor(p.text).tint(p.amber)
+        Note(t: "O app só lê os números do PC; nunca envia comandos.")
+
+        Section_(title: "Sair")
+        pill("Desconectar deste PC", p.red) { store.forget() }
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        Note(t: "Mark II para iPhone v\(v)", color: p.dim).confirmationDialog("Tema", isPresented: $themes) { themeButtons(store) }
+    }
+
+    private func pill(_ title: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).foregroundColor(color).padding(.horizontal, 22).padding(.vertical, 10)
+                .background(p.panel2).cornerRadius(20)
+        }
+        .padding(.vertical, 4)
     }
 }

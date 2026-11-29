@@ -11,6 +11,7 @@
 		62ADFAF7EDC910F8379C61C6 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4C8F32E95A9FD25E99B0F8 /* ContentView.swift */; };
 		FFA9AE296341F0EC1BEE6DED /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0836E7EB2445B46FDE6FB186 /* Store.swift */; };
 		45D83ED33182A277F2D055F7 /* Api.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A42C2D1F65A909B3F8D397 /* Api.swift */; };
+		B1D0C0DE00000000000000A1 /* DeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D0C0DE00000000000000A2 /* DeviceInfo.swift */; };
 		91EC9D3DFAD3A9C683519866 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52746DE3876597F977899664 /* Keychain.swift */; };
 		A55376DB9A850FBEC27D5DCD /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72E5D15B542CECD5967F2F27 /* Theme.swift */; };
 		6EEEE39B1AB4355FA617C29C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 926215B008EBBA578C8620F6 /* Assets.xcassets */; };
@@ -21,6 +22,7 @@
 		1A4C8F32E95A9FD25E99B0F8 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		0836E7EB2445B46FDE6FB186 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		53A42C2D1F65A909B3F8D397 /* Api.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Api.swift; sourceTree = "<group>"; };
+		B1D0C0DE00000000000000A2 /* DeviceInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceInfo.swift; sourceTree = "<group>"; };
 		52746DE3876597F977899664 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		72E5D15B542CECD5967F2F27 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		926215B008EBBA578C8620F6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -54,6 +56,7 @@
 				1A4C8F32E95A9FD25E99B0F8 /* ContentView.swift */,
 				0836E7EB2445B46FDE6FB186 /* Store.swift */,
 				53A42C2D1F65A909B3F8D397 /* Api.swift */,
+				B1D0C0DE00000000000000A2 /* DeviceInfo.swift */,
 				52746DE3876597F977899664 /* Keychain.swift */,
 				72E5D15B542CECD5967F2F27 /* Theme.swift */,
 				926215B008EBBA578C8620F6 /* Assets.xcassets */,
@@ -143,6 +146,7 @@
 				62ADFAF7EDC910F8379C61C6 /* ContentView.swift in Sources */,
 				FFA9AE296341F0EC1BEE6DED /* Store.swift in Sources */,
 				45D83ED33182A277F2D055F7 /* Api.swift in Sources */,
+				B1D0C0DE00000000000000A1 /* DeviceInfo.swift in Sources */,
 				91EC9D3DFAD3A9C683519866 /* Keychain.swift in Sources */,
 				A55376DB9A850FBEC27D5DCD /* Theme.swift in Sources */,
 			);
