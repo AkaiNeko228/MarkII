@@ -1,6 +1,40 @@
 # Mark II · PC Monitor
 
-App desktop para Windows (Tauri 2 + Rust, sem Electron) que mostra o estado do PC em tempo real, no estilo de painel escuro com "sprites" dos componentes: o die da CPU com cada núcleo e a placa de vídeo com VRM, chips de memória, conector e fan.
+Painel escuro, em tempo real, do que acontece dentro do seu PC: a CPU com cada núcleo, a placa de vídeo com VRM, memória e ventoinhas, as temperaturas, os discos, a rede e os alertas. Tudo desenhado direto na GPU, sem navegador embutido, em Rust. Roda no **Windows**, no **Linux** e no **Mac**, e o celular, o iPhone e os óculos de VR leem o PC pela rede local.
+
+<!-- CAPTURAS: coloque docs/img/windows.png e docs/img/mac.png e troque este comentário por:
+| Windows | Mac |
+|---|---|
+| ![Mark II no Windows](docs/img/windows.png) | ![Mark II no Mac](docs/img/mac.png) |
+-->
+
+## Onde roda
+
+| Sistema | App | Como instalar |
+|---|---|---|
+| **Windows 10/11 (x64)** | GPUI nativo, com sensores completos (CPU, ventoinhas, placa-mãe) e RGB | zip em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest) |
+| **Linux (x64)** | GPUI nativo, sensores direto do kernel, sem administrador | `.tar.gz` em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest) |
+| **Mac (Intel, macOS 13+)** | GPUI nativo, temperaturas e ventoinhas pelo SMC | `.zip` em [Releases](https://github.com/AkaiNeko228/MarkII/releases) (a partir da v0.8.5, pré-release) |
+| **Android, Quest, Pico** | app que lê o PC pela rede local | APK em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest), por sideload |
+| **iPhone** | app SwiftUI que lê o PC pela rede local | só o código, em `ios/`: compile no Xcode (veja abaixo) |
+
+### Mac
+
+O app não é assinado. Na primeira vez, clique com o botão direito em **Mark II** e escolha **Abrir**. No Mac não há painel do SteamVR nem controle de RGB, e a atualização mostra "Ver no GitHub" em vez de instalar sozinha.
+
+### iPhone
+
+Não há IPA para baixar, porque isso exige uma conta paga da Apple. Com um Apple ID gratuito dá para instalar pelo Xcode: abra `ios/MarkII.xcodeproj`, escolha o seu Apple ID em **Signing → Team**, ligue o Modo de Desenvolvedor no iPhone e rode. O app expira em 7 dias; rodar de novo pelo Xcode renova.
+
+### Celular, óculos e iPhone
+
+No PC, abra Configurações do Mark II e ligue **Permitir o app Mark II na rede local**. Ele mostra o endereço e um PIN de 6 dígitos; digite os dois no app. O servidor é **só leitura**, vem desligado por padrão e roda apenas enquanto o Mark II está aberto.
+
+## Privacidade e segurança
+
+- Nada fica rodando em segundo plano: fechar a janela encerra o Mark II e tudo que ele iniciou.
+- Os logs nunca guardam o PIN nem os tokens.
+- O app não envia dados para a internet; só consulta o GitHub para saber se há versão nova.
 
 ## O que mostra
 
@@ -93,6 +127,7 @@ crates/markii-gpui/   app nativo GPUI
 sensors/              auxiliar .NET com LibreHardwareMonitorLib (roda com admin)
 src-tauri/ + ui/      versão Tauri (interface web), usa o mesmo markii-core
 android/              app Android (Quest, Pico, celular) que lê o Mark II pela rede local
+ios/                  app iPhone (SwiftUI) que lê o Mark II pela rede local
 ```
 
 As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
