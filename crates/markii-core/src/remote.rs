@@ -437,6 +437,12 @@ mod tests {
         let d = r.devices();
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].name.as_str(), d[0].battery, d[0].charging, d[0].battery_temp), ("Quest 2", Some(81.0), true, None));
+        // what the iPhone app sends (every field it can read)
+        let ios = r#"{"charging":true,"battery":81.00000143,"name":"iPhone","thermal":0,"ram_total":2147483648,"ram_used":1288490188,"storage_total":64000000000,"storage_free":12345678901,"uptime":86400}"#;
+        let resp = http(port, &format!("POST /v1/snapshot HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{ios}", ios.len()));
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        let d = r.devices();
+        assert_eq!((d.len(), d[0].name.as_str(), d[0].ram_total), (1, "iPhone", Some(2147483648)));
         assert!(http(port, "DELETE /v1/snapshot HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
         r.stop();
     }

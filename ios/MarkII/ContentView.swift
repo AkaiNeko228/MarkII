@@ -267,7 +267,100 @@ struct PanelTab: View {
             }
         }
 
+        // memory
+        Card(p: p) {
+            HStack {
+                Text("RAM").font(.system(size: 13)).foregroundColor(p.muted)
+                Spacer()
+                Text("\(Fmt.gb(s.ramUsed)) / \(Fmt.gb(s.ramTotal)) GB").font(.system(size: 13)).foregroundColor(p.text)
+            }
+            Bar(pct: s.ramPct, color: p.amber, track: p.line, height: 8)
+        }
+
+        // every thread of the CPU
+        if !s.cores.isEmpty {
+            Card(p: p) {
+                HStack {
+                    Text("Threads (\(s.cores.count))").font(.system(size: 13)).foregroundColor(p.muted)
+                    Spacer()
+                    Text(String(format: "pico %.0f%%", s.cores.max() ?? 0)).font(.system(size: 13)).foregroundColor(p.text)
+                }
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(s.cores.indices, id: \.self) { i in
+                        ZStack(alignment: .bottom) {
+                            RoundedRectangle(cornerRadius: 2).fill(p.line)
+                            RoundedRectangle(cornerRadius: 2).fill(p.indigo)
+                                .frame(height: 40 * CGFloat(min(max(s.cores[i], 3), 100) / 100))
+                        }
+                    }
+                }
+                .frame(height: 40)
+            }
+        }
+
+        // GPU extras
+        if s.gpuClock != nil || s.gpuHotspot != nil || s.gpuFan != nil {
+            Card(p: p) {
+                HStack {
+                    if let h = s.gpuHotspot { miniStat("Hotspot", Fmt.opt(h, " °C"), p.tempCol(h)) }
+                    if let c = s.gpuClock { miniStat("Clock GPU", String(format: "%.0f MHz", c), p.text) }
+                    if let f = s.gpuFan { miniStat("Fan GPU", String(format: "%.0f%%", f), p.text) }
+                }
+            }
+        }
+
+        // disks
+        if !s.disks.isEmpty {
+            Card(p: p) {
+                Text("Discos").font(.system(size: 13)).foregroundColor(p.muted)
+                ForEach(s.disks) { d in
+                    let pct = d.total > 0 ? d.used * 100 / d.total : 0
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(d.name).font(.system(size: 13)).foregroundColor(p.text)
+                            Spacer()
+                            Text("\(Fmt.gb(d.used)) / \(Fmt.gb(d.total)) GB").font(.system(size: 13)).foregroundColor(p.muted)
+                        }
+                        Bar(pct: pct, color: pct >= 90 ? p.red : p.cyan, track: p.line, height: 6)
+                    }
+                }
+            }
+        }
+
+        // fans
+        if !s.fans.isEmpty {
+            Card(p: p) {
+                Text("Ventoinhas").font(.system(size: 13)).foregroundColor(p.muted)
+                ForEach(s.fans) { f in
+                    HStack {
+                        Text(f.name).font(.system(size: 13)).foregroundColor(p.text).lineLimit(1)
+                        Spacer()
+                        Text(String(format: "%.0f rpm", f.rpm)).font(.system(size: 13)).foregroundColor(p.text)
+                    }
+                }
+            }
+        }
+
+        // this iPhone
+        if !deviceLine.isEmpty {
+            Card(p: p) {
+                HStack {
+                    Text("Este aparelho").font(.system(size: 13)).foregroundColor(p.muted)
+                    Spacer()
+                    Text(deviceLine).font(.system(size: 13)).foregroundColor(p.text).lineLimit(1)
+                }
+            }
+        }
+
         alertStrip(s)
+    }
+
+    private func miniStat(_ k: String, _ v: String, _ col: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(k).font(.system(size: 11)).foregroundColor(p.muted)
+            Text(v).font(.system(size: 14, weight: .bold)).foregroundColor(col)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // lying (landscape): three big columns
@@ -531,15 +624,25 @@ struct DeviceList: View {
 
     var body: some View {
         let d = store.device
+        let num: (String) -> Double? = { (d[$0] as? NSNumber)?.doubleValue }
+
         Section_(title: (d["name"] as? String) ?? DeviceInfo.name())
-        if let b = d["battery"] as? Double {
+        if let m = d["x_model"] as? String { KV(k: "Modelo", v: m) }
+        if let o = d["x_os"] as? String { KV(k: "Sistema", v: o) }
+        if let u = num("uptime") { KV(k: "Ligado há", v: Fmt.uptime(Int64(u))) }
+
+        Section_(title: "Energia")
+        if let b = num("battery") {
             let charging = d["charging"] as? Bool ?? false
             BarRow(k: "Bateria", pct: b, color: b <= 15 ? p.red : (b <= 30 ? p.orange : p.green),
                    right: Fmt.pct(b) + (charging ? " · carregando" : ""))
+        } else {
+            KV(k: "Bateria", v: "indisponível")
         }
-        if let t = d["thermal"] as? Int {
+        if let lp = d["x_low_power"] as? Bool { KV(k: "Economia de energia", v: lp ? "ligada" : "desligada", color: lp ? p.yellow : nil) }
+        if let t = num("thermal") {
             let (txt, col): (String, Color) = {
-                switch t {
+                switch Int(t) {
                 case 0: return ("normal", p.green)
                 case 1: return ("morno", p.green)
                 case 2: return ("quente", p.yellow)
@@ -549,17 +652,35 @@ struct DeviceList: View {
             }()
             KV(k: "Aquecimento", v: txt, color: col)
         }
-        if let t = d["ram_total"] as? Double, let u = d["ram_used"] as? Double {
+
+        Section_(title: "Processador")
+        if let c = num("x_cores") { KV(k: "Núcleos ativos", v: "\(Int(c))") }
+        if let l = num("x_cpu_load") { BarRow(k: "Uso", pct: l, color: p.indigo, right: Fmt.pct(l)) }
+
+        Section_(title: "Memória e armazenamento")
+        if let t = num("ram_total"), let u = num("ram_used") {
             BarRow(k: "Memória", pct: t > 0 ? u * 100 / t : 0, color: p.amber, right: "\(Fmt.gb(u)) / \(Fmt.gb(t)) GB")
         }
-        if let t = d["storage_total"] as? Double, let f = d["storage_free"] as? Double {
+        if let t = num("storage_total"), let f = num("storage_free") {
             BarRow(k: "Armazenamento", pct: t > 0 ? (t - f) * 100 / t : 0, color: p.cyan,
                    right: "\(Fmt.gb(f)) GB livres de \(Fmt.gb(t))")
         }
-        if let u = d["uptime"] as? Int { KV(k: "Ligado há", v: Fmt.uptime(Int64(u))) }
+
+        Section_(title: "Rede")
+        if let n = d["x_net_type"] as? String {
+            KV(k: "Conexão", v: n + ((d["x_net_expensive"] as? Bool ?? false) ? " · limitada" : ""))
+        }
+        if let rx = num("x_net_rx"), let tx = num("x_net_tx") {
+            KV(k: "Download", v: Fmt.rate(rx), color: p.cyan)
+            KV(k: "Upload", v: Fmt.rate(tx), color: p.cyan)
+        }
+
+        Section_(title: "Tela")
+        if let b = num("x_brightness") { BarRow(k: "Brilho", pct: b, color: p.yellow, right: Fmt.pct(b)) }
+
         Note(t: store.shareDevice
-             ? "Estes números também aparecem no Mark II do PC (dá para desligar em Ajustes)."
-             : "Não estão sendo enviados ao PC (ligue em Ajustes).")
+             ? "Nome, bateria, aquecimento, memória e armazenamento também aparecem no Mark II do PC (dá para desligar em Ajustes). O resto fica só neste aparelho."
+             : "Nada está sendo enviado ao PC (ligue em Ajustes).")
         Note(t: "O iOS não deixa apps ler o sinal do Wi-Fi nem a temperatura do processador.", color: p.dim)
     }
 }
