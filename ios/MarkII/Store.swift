@@ -61,7 +61,7 @@ final class Store: ObservableObject {
                 guard let self else { return }
                 let me = DeviceInfo.collect()
                 do {
-                    let s = try await Api.snapshot(self.address, token: token, device: self.shareDevice ? me : nil)
+                    let s = try await Api.snapshot(self.address, token: token, device: self.shareDevice ? DeviceInfo.payload(me) : nil)
                     self.snap = s
                     self.hist.append(s.cpuLoad)
                     if self.hist.count > 30 { self.hist.removeFirst(self.hist.count - 30) }
