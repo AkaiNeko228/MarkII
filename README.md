@@ -264,27 +264,30 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 
 - **RGB de water coolers e fans ARGB na placa-mãe**: o conector ARGB começa com 0 LEDs no OpenRGB, e por isso a cor não chegava. Agora ele recebe 60 LEDs na primeira vez e, na tela de RGB, cada conector ARGB tem "LEDs ligados" para ajustar. Fica salvo.
 - **Painel do SteamVR não congela mais com o tempo**: a fila de eventos do SteamVR é esvaziada a cada volta, e o log registra a cada 10 minutos que o painel continua funcionando.
-## v0.8.5 (pre-release)
+## v0.9.0 (beta)
 
-- **Mac (Intel)**: versão nativa GPUI para macOS 13 ou mais novo, no zip `MarkII-v0.8.5-macos-x64.zip`. Temperaturas da CPU, dos núcleos, da GPU e da placa e as ventoinhas vêm do SMC; a carga da GPU vem do `IOAccelerator`; modelo, RAM e discos vêm do `system_profiler`. Não precisa de driver nem de administrador.
+### Mac (Intel) e iPhone
+- **Mac**: versão nativa para macOS 13 ou mais novo, no zip `MarkII-v0.9.0-macos-x64.zip`. Temperaturas da CPU, dos núcleos, da GPU e da placa e as ventoinhas vêm do SMC; a carga da GPU vem do `IOAccelerator`; modelo, RAM e discos vêm do `system_profiler`. Não precisa de driver nem de administrador.
   - O app não é assinado: na primeira vez, clique com o botão direito em **Mark II** e escolha **Abrir**.
   - No Mac não há painel do SteamVR nem controle de RGB, e a atualização mostra "Ver no GitHub" em vez de instalar sozinha.
-  - O logo da Apple aparece na identificação do sistema.
-  - O build é feito pelo GitHub Actions (`.github/workflows/macos.yml`), que anexa o `.zip` ao release.
-- Correção: no Mac, as notificações de alerta não pedem mais um app chamado "use_default" e não fecham mais o Mark II.
+  - Correção: as notificações de alerta não pedem mais um app chamado "use_default".
+- **iPhone**: app em SwiftUI (pasta `ios/`) que lê o Mark II do PC pela rede local, igual ao Android. Sem conta paga da Apple ele é instalado pelo Xcode e precisa ser reinstalado a cada 7 dias.
 
-## Em desenvolvimento: stream deck
-
-- **Aba Deck no app Android**: uma grade de botões grandes (com ícones desenhados, vibração ao tocar e um flash verde/vermelho que mostra se o PC executou) e uma faixa com CPU, GPU, RAM, rede e hora. Na aba Deck a tela fica ligada e em tela cheia (dá para desligar em Ajustes).
-- **Botões definidos no PC**: `deck.json` na pasta de configuração (Configurações → **Editar botões** abre no Bloco de Notas). Tipos de ação: `media` (play_pause, next, prev, stop, vol_up, vol_down, mute), `keys` (atalho, ex. `ctrl+shift+esc`, `win+shift+s`), `open` (programa, pasta, arquivo ou link http/https/steam), `lock` (bloquear o Windows) e `rgb_saved` (reaplicar as cores salvas). O app só manda o **id** do botão; nunca recebe nem envia o que ele faz. Mudanças no arquivo aparecem no app em até 5 s.
-- **Desligado por padrão**: precisa da rede local ligada **e** de "Permitir botões (stream deck)". Usa o mesmo pareamento com PIN e token (`GET /v1/deck`, `POST /v1/press`), no máximo ~12 toques por segundo, e cada toque vai para o log.
-- **App Android a partir do 4.4** (era Android 10+): tablets e celulares antigos viram stream deck. Tema Holo no 4.4, Material no 5+; Material You continua no 12+.
-- **Tela inicial**: em Ajustes, "Abrir o Mark II ao ligar o aparelho / como tela inicial" faz o tablet abrir direto no Deck.
-
-## Em desenvolvimento: benchmark e teste de stress
-
+### Benchmark e teste de stress
 - **Benchmark** (botão ⏱ no PC e aba ⏱ no Android): CPU com 1 núcleo e com todos (os pontos do PC e do celular são comparáveis), cópia da memória e velocidade do disco, com a temperatura mais alta e o clock durante o teste e um histórico dos resultados.
-- **Teste de stress (experimental)**: escolha CPU, GPU, memória e/ou disco, um de cada vez ou todos juntos, de 1 a 30 minutos. Todas as leituras dos sensores (consumo, tensões, temperaturas, clocks, ventoinhas; no Android, bateria e sensores térmicos) vão para um CSV, com um resumo de mínimo, média e máximo por fase. Para sozinho com temperatura alta e quando a tela ou o Mark II fecha.
+- **Teste de stress (experimental)**: escolha CPU, GPU, memória e/ou disco, um de cada vez ou todos juntos, de 1 a 30 minutos. Todas as leituras dos sensores (consumo, tensões, temperaturas, clocks, ventoinhas; no Android, bateria e sensores térmicos) vão para um CSV, com um resumo de mínimo, média e máximo por fase. O teste de memória conta erros. Para sozinho com temperatura alta e quando a tela ou o Mark II fecha.
+
+### Tablet e celular como stream deck
+- **Aba Deck no app Android**: botões grandes com ícones, vibração e um flash que mostra se o PC executou, e uma faixa com CPU, GPU, RAM, rede e hora. Os botões ficam no PC (`deck.json`, Configurações → **Editar botões**) e também podem ser editados pelo app, se você permitir. Ações: teclas de mídia, atalhos (inclusive teclado numérico), abrir programa/pasta/link, digitar texto, bloquear o Windows e reaplicar o RGB. O app só manda o id do botão.
+- **Monitor extra**: o tablet vira uma segunda tela do PC (com o Virtual Display Driver) e o toque vira mouse. O monitor virtual só existe enquanto a aba Monitor está aberta.
+- **Widget** de tela inicial e de tela de bloqueio com CPU, GPU, RAM e rede, e a opção de abrir o app por cima da tela de bloqueio.
+- **App Android a partir do 4.4**, para tablets e celulares antigos; bloqueio da câmera e opção de abrir como tela inicial.
+- Tudo desligado por padrão: precisa da rede local e da opção de cada recurso ligadas, com o mesmo pareamento por PIN.
+
+### Windows
+- **Instalador** `MarkII-Setup-v0.9.0.exe`: instala para o seu usuário, cria atalhos e aparece em "Aplicativos instalados" (o zip continua disponível).
+- A barra do topo não sai mais da janela: os botões descem para uma segunda linha quando falta espaço.
+- "Sair" na bandeja agora encerra tudo, igual a fechar a janela.
 
 ## Próximos sprints
 
