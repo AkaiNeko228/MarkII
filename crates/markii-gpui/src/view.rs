@@ -40,10 +40,15 @@ pub struct Dashboard {
     pub settings: Option<Config>,
     pub save_msg: SharedString,
     pub rgb: Option<crate::rgb_view::RgbUi>,
+    /// The Benchmark sheet, open with the saved results.
+    pub bench: Option<Vec<markii_core::bench::Result>>,
+    /// 0 Benchmark, 1 Teste de stress.
+    pub bench_tab: u8,
+    pub stress_ui: crate::stress_view::StressUi,
     /// Windows firewall state for the LAN server: (rule present?, last message).
     pub fw: Arc<Mutex<(Option<bool>, String)>>,
-    /// Smooth scrolling: the dashboard, the settings sheet and the RGB sheet.
-    pub scroll: [Smooth; 3],
+    /// Smooth scrolling: the dashboard, the settings, RGB and benchmark sheets.
+    pub scroll: [Smooth; 4],
 }
 
 /// Eased scrolling for one scroll container. The wheel still moves the GPUI offset
@@ -383,6 +388,7 @@ GPU: {}
         push(&mut h.net, Some(t.net.rx_bps));
         push(&mut h.cput, t.cpu.package_temp);
         push(&mut h.gput, t.gpu.temp.map(|v| v as f64));
+        markii_core::bench::global().note(t.cpu.package_temp.or(t.cpu.core_max), t.cpu.mhz_max);
         self.t = Some(t);
     }
 
@@ -551,6 +557,24 @@ GPU: {}
                                 cx.notify();
                             }))
                             .child("◆  RGB"),
+                    )
+                    .child(
+                        div()
+                            .id("open-bench")
+                            .px(px(12.))
+                            .py(px(6.))
+                            .border_1()
+                            .border_color(c(LINE2))
+                            .rounded(px(6.))
+                            .text_color(c(MUTED))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(c(TEXT)).border_color(c(MUTED)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_bench();
+                                cx.notify();
+                            }))
+                            .child("⏱  Benchmark"),
                     )
                     .child({
                         // VR mode on/off in one click (off = no overlay process at all)
@@ -1338,6 +1362,39 @@ GPU: {}
                     })
                     .child(h3("Celular e óculos (app Android)"))
                     .child(toggle("t-remote", "Permitir o app Mark II na rede local (só leitura, com PIN)", s.remote_enabled, |s| s.remote_enabled = !s.remote_enabled))
+                    .child(toggle("t-deck", "Permitir botões (stream deck): o app pareado aperta os botões que você definir aqui", s.deck_enabled, |s| s.deck_enabled = !s.deck_enabled))
+                    .when(s.deck_enabled, |d| {
+                        d.child(toggle("t-deck-edit", "Permitir editar os botões pelo app (criar, mudar e apagar botões, inclusive o que eles fazem)", s.deck_edit, |s| s.deck_edit = !s.deck_edit))
+                    })
+                    .child(toggle("t-monitor", "Permitir monitor extra: o app mostra a tela virtual e o toque controla o mouse nela", s.monitor_enabled, |s| s.monitor_enabled = !s.monitor_enabled))
+                    .child(small(
+                        match markii_core::screen::find() {
+                            Some(m) => format!("Tela virtual ligada: {} · {}x{} (arraste janelas para ela). Some sozinha uns segundos depois que o tablet sai da aba Monitor.", m.device.trim_start_matches("\\\\.\\"), m.w, m.h),
+                            None if markii_core::screen::driver_present() => "Tela virtual desligada: ela liga sozinha quando o tablet abre a aba Monitor e some quando ele sai.".to_string(),
+                            None => "Precisa do driver de tela virtual (Virtual Display Driver, código aberto) instalado neste PC.".to_string(),
+                        },
+                        MUTED,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .mt(px(4.))
+                            .child(btn("deck-edit", "Editar botões", false).on_click(cx.listener(|this, _, _, cx| {
+                                markii_core::deck::edit();
+                                this.save_msg = "deck.json aberto no Bloco de Notas · salve o arquivo e o app atualiza sozinho".into();
+                                cx.notify();
+                            })))
+                            .child(small(
+                                if s.deck_edit && s.deck_enabled {
+                                    "Os botões ficam neste PC, em deck.json. Com a edição ligada, o app pareado pode criar botões que abrem programas ou apertam teclas aqui: deixe ligada só enquanto estiver montando o deck."
+                                } else {
+                                    "O celular/tablet só escolhe qual botão; o que cada um faz (teclas, programas, links) fica neste PC, em deck.json."
+                                },
+                                MUTED,
+                            )),
+                    )
                     .child({
                         let info = markii_core::remote::global().info();
                         // read once: a guard kept alive across the builder chain would deadlock
@@ -1398,7 +1455,7 @@ GPU: {}
                         }
                     })
                     .child(small(
-                        "No óculos ou celular, abra o app Mark II, digite o endereço e o PIN. Só funciona com esta janela aberta e na mesma rede; o app só lê os números.",
+                        "No óculos, celular ou tablet, abra o app Mark II, digite o endereço e o PIN. Só funciona com esta janela aberta e na mesma rede; com os botões desligados, o app só lê os números.",
                         DIM,
                     ))
                     .child(h3("Janela"))
@@ -1444,6 +1501,9 @@ GPU: {}
                                         crate::vr::global().stop();
                                     }
                                     let remote = c0.remote_enabled;
+                                    markii_core::remote::global().set_deck(c0.deck_enabled);
+                                    markii_core::remote::global().set_deck_edit(c0.deck_edit);
+                                    markii_core::remote::global().set_monitor(c0.monitor_enabled);
                                     drop(c0);
                                     if remote {
                                         let was_running = markii_core::remote::global().running();
@@ -1469,7 +1529,8 @@ impl Render for Dashboard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         anim_frame();
         self.scroll[0].frame(window);
-        for (i, open) in [(1, self.settings.is_some()), (2, self.rgb.is_some())] {
+        self.bench_tick();
+        for (i, open) in [(1, self.settings.is_some()), (2, self.rgb.is_some()), (3, self.bench.is_some())] {
             if open {
                 self.scroll[i].frame(window);
             } else {
@@ -1529,7 +1590,12 @@ impl Render for Dashboard {
             sheet_closed("rgb");
             d
         })
+        .when(self.bench.is_none(), |d| {
+            sheet_closed("bench");
+            d
+        })
         .when_some(settings, |d, s| d.child(self.settings_sheet(&s, cx)))
         .when(self.rgb.is_some(), |d| d.child(self.rgb_sheet(cx)))
+        .when(self.bench.is_some(), |d| d.child(self.bench_sheet(cx)))
     }
 }

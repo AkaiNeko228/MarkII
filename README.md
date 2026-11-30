@@ -115,7 +115,8 @@ crates/markii-core/   coleta de dados, sem interface
   alerts.rs           configuração e motor de alertas
   rgb.rs              controle de RGB: cliente do SDK do OpenRGB, processo e reaplicar no login
   snapshot.rs         resumo dos números para o overlay de VR e o app Android
-  remote.rs           servidor só leitura na rede local para o app Android (PIN + token)
+  remote.rs           servidor na rede local para o app Android (PIN + token; só leitura, mais os botões do deck se ligados)
+  deck.rs             stream deck: deck.json, teclas de mídia/atalhos, abrir programas, bloquear
 crates/markii-gpui/   app nativo GPUI
   view.rs             layout, cabeçalho, Este PC, refrigeração, temperaturas, configurações
   panels.rs           CPU (núcleos/threads), GPU, memória, placa-mãe, ventoinhas, aviso de sensores
@@ -126,7 +127,7 @@ crates/markii-gpui/   app nativo GPUI
   main.rs             janela, bandeja, notificações, thread de coleta
 sensors/              auxiliar .NET com LibreHardwareMonitorLib (roda com admin)
 src-tauri/ + ui/      versão Tauri (interface web), usa o mesmo markii-core
-android/              app Android (Quest, Pico, celular) que lê o Mark II pela rede local
+android/              app Android (Quest, Pico, celular, tablet 4.4+) que lê o Mark II pela rede local e faz de stream deck
 ios/                  app iPhone (SwiftUI) que lê o Mark II pela rede local
 ```
 
@@ -271,6 +272,19 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
   - O logo da Apple aparece na identificação do sistema.
   - O build é feito pelo GitHub Actions (`.github/workflows/macos.yml`), que anexa o `.zip` ao release.
 - Correção: no Mac, as notificações de alerta não pedem mais um app chamado "use_default" e não fecham mais o Mark II.
+
+## Em desenvolvimento: stream deck
+
+- **Aba Deck no app Android**: uma grade de botões grandes (com ícones desenhados, vibração ao tocar e um flash verde/vermelho que mostra se o PC executou) e uma faixa com CPU, GPU, RAM, rede e hora. Na aba Deck a tela fica ligada e em tela cheia (dá para desligar em Ajustes).
+- **Botões definidos no PC**: `deck.json` na pasta de configuração (Configurações → **Editar botões** abre no Bloco de Notas). Tipos de ação: `media` (play_pause, next, prev, stop, vol_up, vol_down, mute), `keys` (atalho, ex. `ctrl+shift+esc`, `win+shift+s`), `open` (programa, pasta, arquivo ou link http/https/steam), `lock` (bloquear o Windows) e `rgb_saved` (reaplicar as cores salvas). O app só manda o **id** do botão; nunca recebe nem envia o que ele faz. Mudanças no arquivo aparecem no app em até 5 s.
+- **Desligado por padrão**: precisa da rede local ligada **e** de "Permitir botões (stream deck)". Usa o mesmo pareamento com PIN e token (`GET /v1/deck`, `POST /v1/press`), no máximo ~12 toques por segundo, e cada toque vai para o log.
+- **App Android a partir do 4.4** (era Android 10+): tablets e celulares antigos viram stream deck. Tema Holo no 4.4, Material no 5+; Material You continua no 12+.
+- **Tela inicial**: em Ajustes, "Abrir o Mark II ao ligar o aparelho / como tela inicial" faz o tablet abrir direto no Deck.
+
+## Em desenvolvimento: benchmark e teste de stress
+
+- **Benchmark** (botão ⏱ no PC e aba ⏱ no Android): CPU com 1 núcleo e com todos (os pontos do PC e do celular são comparáveis), cópia da memória e velocidade do disco, com a temperatura mais alta e o clock durante o teste e um histórico dos resultados.
+- **Teste de stress (experimental)**: escolha CPU, GPU, memória e/ou disco, um de cada vez ou todos juntos, de 1 a 30 minutos. Todas as leituras dos sensores (consumo, tensões, temperaturas, clocks, ventoinhas; no Android, bateria e sensores térmicos) vão para um CSV, com um resumo de mínimo, média e máximo por fase. Para sozinho com temperatura alta e quando a tela ou o Mark II fecha.
 
 ## Próximos sprints
 

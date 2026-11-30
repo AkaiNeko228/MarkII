@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mark II widget: lock screen (Android 4.2-4.4) and home screen. Colors are set in LockWidget.kt from the app theme. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#CC0B0F14"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/w_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="MARK II"
+        android:textColor="#FFB020"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/w_cpu"
+            style="@style/WidgetNum"
+            android:text="CPU\n—" />
+
+        <TextView
+            android:id="@+id/w_gpu"
+            style="@style/WidgetNum"
+            android:text="GPU\n—" />
+
+        <TextView
+            android:id="@+id/w_ram"
+            style="@style/WidgetNum"
+            android:text="RAM\n—" />
+
+        <TextView
+            android:id="@+id/w_net"
+            style="@style/WidgetNum"
+            android:text="REDE\n—" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/w_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="toque para abrir o deck"
+        android:textColor="#8A94A6"
+        android:textSize="13sp" />
+</LinearLayout>

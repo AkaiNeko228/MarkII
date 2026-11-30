@@ -46,6 +46,12 @@ pub struct Config {
     pub remote_port: u16,
     /// Devices paired with a PIN; each holds one of these tokens.
     pub remote_tokens: Vec<String>,
+    /// Stream deck: the paired app may press the buttons of deck.json (off by default).
+    pub deck_enabled: bool,
+    /// The paired app may also add, change and remove buttons (actions included). Off by default.
+    pub deck_edit: bool,
+    /// Extra monitor: the paired app shows the virtual monitor and its touches move the mouse. Off by default.
+    pub monitor_enabled: bool,
 }
 
 impl Default for Config {
@@ -75,6 +81,9 @@ impl Default for Config {
             remote_enabled: false,
             remote_port: 47820,
             remote_tokens: Vec::new(),
+            deck_enabled: false,
+            deck_edit: false,
+            monitor_enabled: false,
         }
     }
 }
