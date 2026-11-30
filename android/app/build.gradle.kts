@@ -12,8 +12,9 @@ android {
 
     defaultConfig {
         applicationId = "com.akaineko.markii"
-        // Quest 2/3/3S/Pro and Pico 4 run Android 10+ (API 29)
-        minSdk = 29
+        // Quest / Pico run Android 10+; 19 (Android 4.4) keeps old tablets usable as a stream deck.
+        // Newer calls are behind version checks (Compat.kt, DeviceInfo, Material You).
+        minSdk = 19
         targetSdk = 34
         versionName = markiiVersion
         versionCode = markiiVersion.split(".").map { it.toIntOrNull() ?: 0 }.let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }

@@ -49,6 +49,63 @@ object Api {
     /** Reads the PC; when `device` is given, also tells the PC this device's status. */
     fun snapshot(address: String, token: String, device: JSONObject? = null): Snap =
         Snap.from(call(address, "/v1/snapshot", token = token, body = device?.toString()))
+
+    class Deck(val enabled: Boolean, val columns: Int, val buttons: List<DeckButton>, val editable: Boolean = false)
+
+    private fun buttonsOf(j: JSONObject): List<DeckButton> {
+        val a = j.optJSONArray("buttons") ?: JSONArray()
+        return (0 until a.length()).mapNotNull { i ->
+            val b = a.optJSONObject(i) ?: return@mapNotNull null
+            DeckButton(b.optString("id"), b.optString("label"), b.optString("icon"), b.optString("color"))
+        }
+    }
+
+    /** The stream deck buttons the PC offers (labels and icons only). 404 = PC older than v0.9. */
+    fun deck(address: String, token: String): Deck {
+        val j = call(address, "/v1/deck", token = token)
+        return Deck(j.optBoolean("enabled"), j.optInt("columns", 5), buttonsOf(j), j.optBoolean("editable"))
+    }
+
+    /** The whole deck.json, actions included (only with "Permitir editar os botões pelo app" on the PC). */
+    fun deckFull(address: String, token: String): JSONObject = call(address, "/v1/deck/full", token = token)
+
+    /** Saves the whole deck on the PC; returns it as the PC saved it (or HttpError 400 with the reason). */
+    fun saveDeck(address: String, token: String, deck: JSONObject): JSONObject =
+        call(address, "/v1/deck", token = token, body = deck.toString())
+
+    /**
+     * Opens the extra monitor stream: [u32 length][JPEG] frames until closed.
+     * Throws HttpError (403 switch off, 404 no virtual screen) before the first frame.
+     */
+    fun openScreen(address: String, token: String): HttpURLConnection {
+        val c = url(address, "/v1/screen").openConnection() as HttpURLConnection
+        c.connectTimeout = 2500
+        // the PC may take a few seconds to turn the virtual monitor on; then a frame comes at least every 2 s
+        c.readTimeout = 15000
+        c.useCaches = false
+        c.setRequestProperty("Authorization", "Bearer $token")
+        val code = c.responseCode
+        if (code !in 200..299) {
+            val text = c.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+            c.disconnect()
+            throw HttpError(code, runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "erro $code")
+        }
+        return c
+    }
+
+    /** One touch on the extra monitor (x, y from 0 to 1). */
+    fun input(address: String, token: String, type: String, x: Float, y: Float, wheel: Float) {
+        val body = JSONObject().put("t", type).put("x", x.toDouble()).put("y", y.toDouble()).put("d", wheel.toDouble())
+        call(address, "/v1/input", token = token, body = body.toString())
+    }
+
+    /** What the activity shows after a save, built from the full deck. */
+    fun publicOf(full: JSONObject) = Deck(true, full.optInt("columns", 5), buttonsOf(full), true)
+
+    /** Presses one button; what it does is decided by the PC. */
+    fun press(address: String, token: String, id: String) {
+        call(address, "/v1/press", token = token, body = JSONObject().put("id", id).toString())
+    }
 }
 
 /** Mirror of markii_core::snapshot::Snapshot. */

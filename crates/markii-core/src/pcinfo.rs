@@ -308,7 +308,7 @@ mod cooler_tests {
         for yes in ["NZXT Kraken X63", "Corsair iCUE H150i ELITE CAPELLIX", "iCUE COMMANDER CORE", "ASUS AIO Pump", "Lian Li Galahad AIO", "ARCTIC Liquid Freezer II", "DeepCool LS720", "MSI MAG CoreLiquid 240R"] {
             assert!(is_cooler_device(yes), "{yes}");
         }
-        for no in ["VB-Audio VoiceMeeter VAIO", "VoiceMeeter Aux VAIO", "Corsair K70 RGB Keyboard", "Corsair HS80 Headset", "Aquantia AQtion 10Gbit Network Adapter", "ARCTIC P12 PWM", "Cooler Master MM711", "Thermaltake Level 20 Mouse", "Sony VAIO"] {
+        for no in ["VB-Audio VoiceMeeter VAIO", "VoiceMeeter Aux VAIO", "Corsair K70 RGB Keyboard", "Corsair HS80 Headset", "Aquantia AQtion 10Gbit Network Adapter", "ARCTIC P12 PWM", "Cooler Master MM711", "Thermaltake Level 20 Mouse", "Sony VAIO", "HDMI (NZXT Signal HD60 Audio)", "NZXT Signal HD60", "NZXT Signal 4K30"] {
             assert!(!is_cooler_device(no), "{no}");
         }
     }

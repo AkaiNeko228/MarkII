@@ -11,9 +11,15 @@ sysinfo = "0.33"
 nvml-wrapper = "0.10"
 regex = "1"
 getrandom = "0.2"
+# extra monitor: JPEG frames for the app (pure Rust, no system libraries)
+jpeg-encoder = "0.6"
+# stress test: GPU load through a compute shader (Vulkan: DirectX 12 in wgpu needs a
+# different `windows` crate than GPUI)
+wgpu = { version = "25", default-features = false, features = ["vulkan", "wgsl"] }
+pollster = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

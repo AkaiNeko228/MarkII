@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Mark II — native GPUI front end.
 
+mod bench_view;
 mod draw;
 mod panels;
 mod rgb_view;
 mod sound;
+mod stress_view;
 mod theme;
 mod update;
 mod view;
@@ -61,6 +63,9 @@ fn config_path() -> PathBuf {
 pub fn start_remote(cfg: &Arc<Mutex<Config>>, path: &std::path::Path) {
     let (port, tokens) = {
         let c = cfg.lock().unwrap();
+        markii_core::remote::global().set_deck(c.deck_enabled);
+        markii_core::remote::global().set_deck_edit(c.deck_edit);
+        markii_core::remote::global().set_monitor(c.monitor_enabled);
         (c.remote_port, c.remote_tokens.clone())
     };
     let (cfg, path) = (cfg.clone(), path.to_path_buf());
@@ -83,9 +88,13 @@ static HWND: AtomicIsize = AtomicIsize::new(0);
 /// Ends OpenRGB, the VR panel and the LAN server: nothing of Mark II stays
 /// running once it closes.
 pub(crate) fn stop_helpers() {
+    markii_core::bench::global().stop();
+    markii_core::stress::global().stop();
     markii_core::rgb::global().stop();
     vr::global().stop();
     markii_core::remote::global().stop();
+    // the tablet's virtual monitor only exists while Mark II shows it there
+    let _ = markii_core::screen::detach();
 }
 
 #[cfg(windows)]
@@ -140,6 +149,10 @@ fn tray_icon() -> Option<tray_icon::Icon> {
 }
 
 fn main() {
+    // Helper started by Mark II itself: turn the tablet's virtual monitor on and exit (screen.rs).
+    if std::env::args().any(|a| a == markii_core::screen::ATTACH_FLAG) {
+        std::process::exit(if markii_core::screen::attach().is_ok() { 0 } else { 1 });
+    }
     // Login entry ("Reaplicar ao ligar o PC"): apply the saved colors and exit, no window.
     if std::env::args().any(|a| a == "--apply-rgb") {
         let _ = markii_core::rgb::apply_saved(); // writes rgb-login.log
@@ -203,6 +216,8 @@ fn main() {
     if cfg.lock().unwrap().vr_overlay {
         vr::global().start();
     }
+    // left on by a crash or by Windows at boot: off until the tablet opens the Monitor tab
+    std::thread::spawn(markii_core::screen::hide);
     if cfg.lock().unwrap().remote_enabled {
         start_remote(&cfg, &cfg_path);
     }
@@ -223,6 +238,7 @@ fn main() {
                 std::thread::sleep(Duration::from_millis(c.interval_ms.clamp(250, 10_000)));
                 let p = pc.lock().unwrap().clone();
                 let sample = col.sample(&c, p.as_ref());
+                markii_core::stress::global().record(&sample.0);
                 let vr_on = vr::global().running();
                 let remote_on = markii_core::remote::global().running();
                 if vr_on || remote_on {
@@ -285,6 +301,9 @@ fn main() {
             settings: None,
             save_msg: "".into(),
             rgb: None,
+            bench: None,
+            bench_tab: 0,
+            stress_ui: Default::default(),
             fw: Default::default(),
             scroll: Default::default(),
         });
@@ -393,9 +412,7 @@ fn main() {
                         win::show(hwnd);
                     } else if ev.id == quit_id {
                         markii_core::log::info("Mark II encerrado (bandeja → Sair)");
-                        markii_core::rgb::global().stop();
-                        vr::global().stop();
-                        markii_core::remote::global().stop();
+                        stop_helpers();
                         let _ = cx.update(|cx| cx.quit());
                     }
                 }
