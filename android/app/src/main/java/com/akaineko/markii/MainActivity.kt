@@ -74,6 +74,9 @@ class MainActivity : Activity() {
         super.onPause()
         polling.set(false)
         stopStream()
+        // the benchmark and the stress test never keep going with the app out of sight
+        Bench.stop()
+        Stress.stop()
     }
 
     @Deprecated("Activity API")
@@ -255,7 +258,7 @@ class MainActivity : Activity() {
     private var content: FrameLayout? = null
     private var listBox: LinearLayout? = null
     private var navItems = listOf<TextView>()
-    /** Tab ids shown in the bar (0 Painel, 4 Deck, 1 Detalhes, 2 Este aparelho, 3 Ajustes). */
+    /** Tab ids shown in the bar (0 Painel, 4 Deck, 5 Monitor, 1 Detalhes, 2 Este aparelho, 6 Benchmark, 3 Ajustes). */
     private var navIds = listOf(0, 4, 1, 2, 3)
     private var deviceLine = ""
     private var liveStatus = "conectando…"
@@ -274,8 +277,8 @@ class MainActivity : Activity() {
             setBackgroundColor(pal.panel)
             setPadding(0, dp(6), 0, dp(8))
         }
-        val names = listOf("◉" to "Painel", "▤" to "Detalhes", "▯" to "Este aparelho", "⚙" to "Ajustes", "▦" to "Deck", "▭" to "Monitor")
-        navIds = if (solo) listOf(2, 3) else listOf(0, 4, 5, 1, 2, 3)
+        val names = listOf("◉" to "Painel", "▤" to "Detalhes", "▯" to "Este aparelho", "⚙" to "Ajustes", "▦" to "Deck", "▭" to "Monitor", "⏱" to "Benchmark")
+        navIds = if (solo) listOf(2, 6, 3) else listOf(0, 4, 5, 1, 2, 6, 3)
         navBar = nav
         if (tab !in navIds) tab = navIds.first()
         navItems = navIds.map { i ->
@@ -300,6 +303,7 @@ class MainActivity : Activity() {
     private fun selectTab(i: Int) {
         if (i != 4) { editing = false; deckFull = null }
         if (i != 5) { stopStream(); monitor = null }
+        if (i != 6) { Bench.stop(); Stress.stop() }
         tab = i
         navItems.forEachIndexed { j, t -> t.setTextColor(if (navIds.getOrNull(j) == i) pal.amber else pal.muted) }
         // the monitor uses the whole screen (Back brings the tabs back)
@@ -664,6 +668,165 @@ class MainActivity : Activity() {
             1 -> details(box)
             2 -> thisDevice(box)
             3 -> settings(box)
+            6 -> benchmark(box)
+        }
+    }
+
+    private fun stressScreen(box: LinearLayout) {
+        section(box, "Teste de stress deste aparelho")
+        note(box, "⚠ Experimental por enquanto: os resultados e os limites de temperatura ainda estão sendo ajustados. Acompanhe o teste e pare se algo parecer errado.", pal.orange)
+        note(box, "Deixa a peça escolhida a 100% para ver aquecimento, consumo da bateria e estabilidade. Cada teste tem 20 s de repouso antes e depois. Para sozinho se a bateria chegar a 46 °C ou o sistema avisar aquecimento sério. Todas as leituras de cada segundo vão para um arquivo CSV em Downloads/Mark II. Só roda com esta aba aberta.")
+        fun fmt(v: Double) = if (kotlin.math.abs(v) >= 100) "%.0f".format(v) else if (kotlin.math.abs(v) >= 10) "%.1f".format(v) else "%.2f".format(v)
+        if (!Stress.running) {
+            val picks = Stress.targets.indices.map { prefs.getBoolean("stress_pick_$it", it == 0) }
+            Stress.targets.forEachIndexed { i, t ->
+                box.addView(android.widget.CheckBox(this).apply {
+                    text = t
+                    textSize = 15f
+                    setTextColor(pal.text)
+                    isChecked = picks[i]
+                    setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("stress_pick_$i", on).apply() }
+                })
+            }
+            val together = prefs.getBoolean("stress_together", false)
+            choice(box, "Como", listOf("Um de cada vez", "Todos juntos"), if (together) 1 else 0) {
+                prefs.edit().putBoolean("stress_together", it == 1).apply(); fillList()
+            }
+            val mins = listOf(1, 5, 10, 15, 30)
+            val m = prefs.getInt("stress_minutes", 5)
+            choice(box, if (together) "Duração" else "Duração de cada", mins.map { "$it min" }, mins.indexOf(m).coerceAtLeast(0)) {
+                prefs.edit().putInt("stress_minutes", mins[it]).apply(); fillList()
+            }
+            box.addView(accentButton("▶  Iniciar stress", true).apply {
+                setOnClickListener {
+                    val chosen = Stress.targets.indices.filter { prefs.getBoolean("stress_pick_$it", it == 0) }
+                    if (chosen.isEmpty() || Bench.running) return@setOnClickListener
+                    val tg = prefs.getBoolean("stress_together", false)
+                    Stress.start(this@MainActivity, Stress.plan(chosen, tg, prefs.getInt("stress_minutes", 5) * 60)) { benchChanged() }
+                    fillList()
+                }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        } else {
+            box.addView(accentButton("■  Parar", false).apply {
+                setOnClickListener { Stress.stop(); fillList() }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+            val ph = Stress.phases.getOrNull(Stress.phase)
+            if (ph != null) {
+                val left = Stress.phases.drop(Stress.phase).sumOf { it.secs } - Stress.phaseSecs
+                barRow(box, ph.name, Stress.phaseSecs * 100 / ph.secs, if (ph.targets.isEmpty()) pal.cyan else pal.orange,
+                    "falta %d:%02d".format(left.toInt() / 60, left.toInt() % 60))
+            }
+            note(box, Stress.phases.mapIndexed { i, p -> (if (i == Stress.phase) "▶ " else "") + p.name }.joinToString("  →  "), pal.dim)
+            section(box, "Agora")
+            Stress.live.forEach { (k, v) -> kv(box, k, fmt(v), if (k.contains("°C")) pal.tempCol(v) else pal.text) }
+            if (Stress.live.isEmpty()) note(box, "lendo os sensores…")
+        }
+        if (Stress.memMb > 0) note(box, "Memória: ${Stress.memMb} MB testados · " + if (Stress.memErrors == 0L) "nenhum erro" else "⚠ ${Stress.memErrors} erros", if (Stress.memErrors == 0L) pal.green else pal.red)
+        if (Stress.gpuName.isNotEmpty()) note(box, "GPU: ${Stress.gpuName}")
+        Stress.gpuError?.let { note(box, "⚠ GPU: $it", pal.orange) }
+        if (Stress.storageMbs > 0) note(box, "Armazenamento: %.0f MB/s (escrita + leitura)".format(Stress.storageMbs))
+        Stress.storageError?.let { note(box, "⚠ $it", pal.orange) }
+        if (!Stress.running) Stress.ended?.let { note(box, "Terminou antes: $it", if (it.contains("°C") || it.contains("térmico")) pal.red else pal.muted) }
+        if (!Stress.running && Stress.stats.any { it.isNotEmpty() }) {
+            val key = listOf("Bateria temperatura (°C)", "Consumo da bateria (W)", "Bateria corrente (A)", "Bateria tensão (V)", "GPU temperatura (°C)", "GPU clock (MHz)", "Estado térmico (0 normal … 6 desligando)")
+            Stress.phases.forEachIndexed { i, ph ->
+                val m = Stress.stats.getOrNull(i) ?: return@forEachIndexed
+                if (m.isEmpty()) return@forEachIndexed
+                section(box, ph.name)
+                // the hottest sensor of the phase, then the key readings
+                m.filterKeys { it.startsWith("Sensor ") }.maxByOrNull { it.value.max }?.let { (k, s) ->
+                    kv(box, k + " (máx.)", fmt(s.max), pal.tempCol(s.max))
+                }
+                key.forEach { k -> m[k]?.let { s -> kv(box, k.substringBefore(" (0"), "${fmt(s.min)} / ${fmt(s.avg)} / ${fmt(s.max)}", pal.muted) } }
+            }
+            note(box, "mín / média / máx · o arquivo tem todas as leituras", pal.dim)
+        }
+        Stress.saved?.takeIf { !Stress.running }?.let { path ->
+            note(box, "Arquivo: $path", pal.text)
+            val uri = Stress.savedUri
+            if (uri != null) box.addView(accentButton("Compartilhar o arquivo", false).apply {
+                setOnClickListener {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/csv")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    try { startActivity(android.content.Intent.createChooser(send, "Enviar registros do stress")) } catch (_: Exception) {}
+                }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+    }
+
+    /** Coalesces the benchmark's progress into at most one redraw at a time. */
+    private val benchRedraw = AtomicBoolean(false)
+
+    private fun benchChanged() {
+        if (!benchRedraw.compareAndSet(false, true)) return
+        ui.postDelayed({
+            benchRedraw.set(false)
+            if (tab == 6) fillList()
+        }, 120)
+    }
+
+    /** Benchmark / Teste de stress switch at the top of the tab. */
+    private fun benchModes(box: LinearLayout, mode: Int) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("⏱  Benchmark", "🔥  Stress (experimental)").forEachIndexed { i, t ->
+            row.addView(accentButton(t, i == mode).apply {
+                setOnClickListener {
+                    if (Bench.running || Stress.running) return@setOnClickListener
+                    prefs.edit().putInt("bench_mode", i).apply()
+                    fillList()
+                }
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i == 0) rightMargin = dp(6) })
+        }
+        box.addView(row)
+    }
+
+    private fun benchmark(box: LinearLayout) {
+        val mode = if (Stress.running) 1 else if (Bench.running) 0 else prefs.getInt("bench_mode", 0)
+        benchModes(box, mode)
+        // the screen stays on while a test runs (turning it off would stop it)
+        if (Bench.running || Stress.running) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else applyDeckWindow()
+        if (mode == 1) return stressScreen(box)
+        val hist = Bench.history(this)
+        val cur = Bench.current
+        val running = Bench.running
+        section(box, "Benchmark deste aparelho")
+        note(box, "Mede a CPU (1 núcleo e todos), a memória e a escrita no armazenamento. Leva cerca de 20 segundos e só roda com esta aba aberta. O teste grava um arquivo de até 256 MB e o apaga no fim.")
+        box.addView(accentButton(if (running) "■  Parar" else if (cur != null) "▶  Rodar de novo" else "▶  Iniciar benchmark", !running).apply {
+            setOnClickListener {
+                if (Bench.running) Bench.stop() else Bench.start(this@MainActivity) { benchChanged() }
+                fillList()
+            }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(6) })
+        Bench.error?.takeIf { it != "parado" }?.let { note(box, "⚠ $it", pal.orange) }
+        fun value(r: Bench.Result?, i: Int) = when (i) {
+            0 -> r?.cpuSingle; 1 -> r?.cpuMulti; 2 -> r?.memGbs; else -> r?.diskWrite
+        } ?: 0.0
+        val units = listOf(" pts", " pts", " GB/s", " MB/s")
+        val colors = listOf(pal.amber, pal.amber, pal.indigo, pal.cyan)
+        fun fmt(v: Double, u: String) = if (v <= 0) "—" else if (v >= 100) "%.0f%s".format(v, u) else "%.1f%s".format(v, u)
+        Bench.steps.forEachIndexed { i, name ->
+            val now = running && Bench.step == i
+            val v = value(cur, i)
+            val best = maxOf(hist.maxOfOrNull { value(it, i) } ?: 0.0, v)
+            val pct = if (now) Bench.frac * 100.0 else if (v > 0 && best > 0) v / best * 100 else 0.0
+            barRow(box, name, pct, colors[i], if (now) "%.0f%%".format(Bench.frac * 100) else fmt(v, units[i]))
+        }
+        if (cur != null && cur.cpuSingle > 0) {
+            note(box, "${cur.cpu} · ${cur.threads} threads", pal.text)
+            cur.maxTemp?.let { kv(box, "Bateria (máx. no teste)", "%.0f °C".format(it), pal.tempCol(it)) }
+            cur.maxMhz?.let { kv(box, "Clock mais alto", "$it MHz") }
+        }
+        note(box, "A barra compara com o melhor resultado salvo. Pontos de CPU são comparáveis com o Mark II do PC.", pal.dim)
+        if (hist.isNotEmpty()) {
+            section(box, "Resultados anteriores")
+            hist.take(10).forEach { r ->
+                kv(box, r.date, "%.0f · %.0f pts · %.1f GB/s · %.0f MB/s".format(r.cpuSingle, r.cpuMulti, r.memGbs, r.diskWrite), pal.muted)
+            }
+            box.addView(accentButton("Apagar histórico", false).apply {
+                setOnClickListener { Bench.clearHistory(this@MainActivity); fillList() }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         }
     }
 

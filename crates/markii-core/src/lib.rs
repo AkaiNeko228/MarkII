@@ -2,9 +2,11 @@
 //! Front ends (GPUI, Tauri) create a [`Collector`] and call [`Collector::sample`] on a timer.
 
 pub mod alerts;
+pub mod bench;
 pub mod brands;
 pub mod cpufreq;
 pub mod deck;
+mod gpu_stress;
 pub mod hw;
 pub mod hwinfo;
 pub mod lhm;
@@ -19,6 +21,7 @@ pub mod rgb;
 pub mod remote;
 pub mod screen;
 pub mod snapshot;
+pub mod stress;
 
 pub use alerts::{Active, Config};
 pub use pcinfo::{Cooling, PcInfo};

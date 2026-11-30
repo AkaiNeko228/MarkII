@@ -40,10 +40,15 @@ pub struct Dashboard {
     pub settings: Option<Config>,
     pub save_msg: SharedString,
     pub rgb: Option<crate::rgb_view::RgbUi>,
+    /// The Benchmark sheet, open with the saved results.
+    pub bench: Option<Vec<markii_core::bench::Result>>,
+    /// 0 Benchmark, 1 Teste de stress.
+    pub bench_tab: u8,
+    pub stress_ui: crate::stress_view::StressUi,
     /// Windows firewall state for the LAN server: (rule present?, last message).
     pub fw: Arc<Mutex<(Option<bool>, String)>>,
-    /// Smooth scrolling: the dashboard, the settings sheet and the RGB sheet.
-    pub scroll: [Smooth; 3],
+    /// Smooth scrolling: the dashboard, the settings, RGB and benchmark sheets.
+    pub scroll: [Smooth; 4],
 }
 
 /// Eased scrolling for one scroll container. The wheel still moves the GPUI offset
@@ -383,6 +388,7 @@ GPU: {}
         push(&mut h.net, Some(t.net.rx_bps));
         push(&mut h.cput, t.cpu.package_temp);
         push(&mut h.gput, t.gpu.temp.map(|v| v as f64));
+        markii_core::bench::global().note(t.cpu.package_temp.or(t.cpu.core_max), t.cpu.mhz_max);
         self.t = Some(t);
     }
 
@@ -549,6 +555,24 @@ GPU: {}
                                 cx.notify();
                             }))
                             .child("◆  RGB"),
+                    )
+                    .child(
+                        div()
+                            .id("open-bench")
+                            .px(px(12.))
+                            .py(px(6.))
+                            .border_1()
+                            .border_color(c(LINE2))
+                            .rounded(px(6.))
+                            .text_color(c(MUTED))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(c(TEXT)).border_color(c(MUTED)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_bench();
+                                cx.notify();
+                            }))
+                            .child("⏱  Benchmark"),
                     )
                     .child({
                         // VR mode on/off in one click (off = no overlay process at all)
@@ -1493,7 +1517,8 @@ impl Render for Dashboard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         anim_frame();
         self.scroll[0].frame(window);
-        for (i, open) in [(1, self.settings.is_some()), (2, self.rgb.is_some())] {
+        self.bench_tick();
+        for (i, open) in [(1, self.settings.is_some()), (2, self.rgb.is_some()), (3, self.bench.is_some())] {
             if open {
                 self.scroll[i].frame(window);
             } else {
@@ -1553,7 +1578,12 @@ impl Render for Dashboard {
             sheet_closed("rgb");
             d
         })
+        .when(self.bench.is_none(), |d| {
+            sheet_closed("bench");
+            d
+        })
         .when_some(settings, |d, s| d.child(self.settings_sheet(&s, cx)))
         .when(self.rgb.is_some(), |d| d.child(self.rgb_sheet(cx)))
+        .when(self.bench.is_some(), |d| d.child(self.bench_sheet(cx)))
     }
 }
