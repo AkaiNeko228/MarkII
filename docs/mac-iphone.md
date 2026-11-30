@@ -49,6 +49,19 @@ Done when:
 - Closing the window ends everything.
 - Release builds show no "teste".
 
+### Benchmark and stress test on the Mac
+
+The Benchmark sheet (⏱ button) and its experimental "Teste de stress" tab live on the `tablet-pessoal` branch, not on `main` yet. Bring them in with `git fetch origin && git merge origin/tablet-pessoal` once the Mac app opens. The code is:
+- `crates/markii-core/src/bench.rs`: benchmark (CPU 1 core / all cores, memory copy, disk write/read).
+- `crates/markii-core/src/stress.rs` and `gpu_stress.rs`: stress loads, the CSV of every reading, temperature cut-offs.
+- `crates/markii-gpui/src/bench_view.rs` and `stress_view.rs`: the screens.
+
+What the Mac needs:
+- **GPU load**: `gpu_stress.rs` uses wgpu with only the `vulkan` feature (DirectX 12 clashed with GPUI's `windows` crate). On macOS add the `metal` feature under `[target.'cfg(target_os = "macos")'.dependencies]` and use `wgpu::Backends::METAL` there.
+- **Uncached disk read**: `open_uncached` in `bench.rs` only bypasses the cache on Windows. On macOS set `F_NOCACHE` with `libc::fcntl(fd, libc::F_NOCACHE, 1)` after opening, and do the same in `drop_cache` (`libc` is already a dependency on every Unix). The merge may also conflict in `markii-core/Cargo.toml` (wgpu next to the `cfg(unix)` libc) and in `lib.rs` / `main.rs` / `view.rs`: keep both sides.
+- **Readings for the CSV**: `stress::readings()` reads `Telemetry`, so whatever the SMC reader fills in (temperatures, fans, CPU power from `PCPC`/`PC0C` if present) shows up in the file without more work.
+- **Keep the rules**: the test stops when the sheet or Mark II closes (`stop_helpers()` stops both), and it stays marked experimental.
+
 ## 2. iPhone app
 
 The iPhone app is a SwiftUI app in `ios/` (an Xcode project). Like the Android app, it reads a PC running Mark II over the local network.
