@@ -443,9 +443,11 @@ GPU: {}
             .flex()
             .items_center()
             .justify_between()
+            .gap(px(16.))
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap(px(12.))
                     .child(
@@ -505,8 +507,13 @@ GPU: {}
                     ),
             )
             .child(
+                // the buttons wrap to a second line on a narrow window instead of going off-screen
                 div()
                     .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_wrap()
+                    .justify_end()
                     .gap(px(8.))
                     .items_center()
                     .when(rate_ms == 500, |d| {
