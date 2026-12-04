@@ -6,7 +6,7 @@ use crate::theme::*;
 use crate::view::{gb, label, num, panel, panel_logo, row, segbar, small, Dashboard};
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, Image, ImageFormat, SharedString};
 use markii_core::brands::{self, Brand};
-use markii_core::{lhm, ram, thread_map, CoreT, Telemetry};
+use markii_core::{lhm, ram, thread_map, CoreT, GpuT, Telemetry};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -459,17 +459,63 @@ impl Dashboard {
     }
 
     // ---------------------------------------------------------------- GPU (compact)
-    pub(crate) fn gpu_panel(&self, t: &Telemetry) -> Div {
-        let g = &t.gpu;
-        let short = g.name.replace("NVIDIA ", "").replace("AMD ", "");
+    /// One GPU, or the dedicated and the integrated ones with a switch when the PC has both.
+    pub(crate) fn gpu_panel(&self, t: &Telemetry, cx: &mut Context<Self>) -> Div {
+        let both = t.gpus.iter().any(|g| g.integrated) && t.gpus.iter().any(|g| !g.integrated);
+        let view = self.cfg.lock().unwrap().gpu_view.clone();
+        let shown: Vec<&GpuT> = t
+            .gpus
+            .iter()
+            .filter(|g| !both || match view.as_str() {
+                "integrada" => g.integrated,
+                "ambas" => true,
+                _ => !g.integrated,
+            })
+            .collect();
+        let name = |g: &GpuT| if g.name.is_empty() { self.pc.as_ref().map(|p| brands::main_gpu(&p.gpus)).unwrap_or_default() } else { g.name.clone() };
+        let short = |g: &GpuT| g.name.replace("NVIDIA ", "").replace("AMD ", "").replace("(R)", "").replace("(TM)", "").to_uppercase();
+        let vram = |g: &GpuT| g.vram_total.filter(|_| !g.integrated).map_or(String::new(), |v| format!("{} GB", gb(v)));
+        let alert = t.alerts.iter().any(|a| a.key == "gpu_temp");
+        let Some(first) = shown.first() else { return panel(GREEN, "PLACA DE VÍDEO", "", alert) };
+        let right = if both {
+            seg::<()>(cx, "gpuview", &[("dedicada", "Dedicada"), ("integrada", "Integrada"), ("ambas", "As duas")], &view, |this, v| {
+                let mut c0 = this.cfg.lock().unwrap();
+                c0.gpu_view = v.into();
+                let _ = c0.save(&this.cfg_path);
+            })
+        } else {
+            div().text_size(px(12.)).text_color(c(MUTED)).child(vram(first))
+        };
+        if shown.len() == 1 {
+            return panel_logo(GREEN, brand_mark(&brands::gpu(&name(first)), 28.), short(first), right.into_any_element(), alert).child(self.gpu_body(t, first));
+        }
+        panel_logo(GREEN, None, "PLACAS DE VÍDEO", right.into_any_element(), alert).children(shown.iter().enumerate().map(|(i, g)| {
+            let kind = if g.integrated { "integrada".to_string() } else { format!("dedicada · {}", vram(g)) };
+            div()
+                .when(i > 0, |d| d.mt(px(14.)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .mb(px(6.))
+                        .children(brand_mark(&brands::gpu(&g.name), 20.))
+                        .child(div().flex_1().min_w_0().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(short(g)))
+                        .child(small(kind.trim_end_matches(" · ").to_string(), MUTED)),
+                )
+                .child(self.gpu_body(t, g))
+        }))
+    }
+
+    fn gpu_body(&self, t: &Telemetry, g: &GpuT) -> Div {
         let used = match (g.vram_used, g.vram_total) {
             (Some(u), Some(tt)) if tt > 0 => u as f64 / tt as f64,
             _ => 0.0,
         };
         // One memory chip per 32 bits of bus (GDDR5/6/6X/7 are x32 devices).
-        // No VRAM size reported: an integrated GPU (Intel HD/UHD/Iris, AMD APU) that
-        // shares the system RAM, so there are no memory chips to draw.
-        let shared = g.vram_total.is_none() && g.bus_width.is_none();
+        // An integrated GPU (Intel HD/UHD/Iris, AMD APU) shares the system RAM, so there
+        // are no memory chips to draw.
+        let shared = g.integrated;
         let chips = if shared { 0 } else { g.bus_width.map(|b| (b / 32).clamp(1, 16) as usize).unwrap_or(4) };
         let chip = |i: usize| {
             let fill_ = (used * chips as f64 - i as f64).clamp(0.0, 1.0);
@@ -532,7 +578,7 @@ impl Dashboard {
                         MUTED,
                     )),
             )
-            .child(
+            .children((!shared).then(|| {
                 div()
                     .flex()
                     .flex_col()
@@ -543,8 +589,8 @@ impl Dashboard {
                         (Some(p), None) => format!("{p}%"),
                         (None, Some(r)) => format!("{r:.0} rpm"),
                         _ => "fan —".into(),
-                    })),
-            );
+                    }))
+            }));
         let no = Some("sem sensor nesta placa".to_string());
         let t1 = |v: Option<f64>| opt(v, |v| format!("{v:.0} °C"));
         // integrated GPU: same chip as the CPU (its temperature is the package's), no
@@ -605,10 +651,7 @@ impl Dashboard {
             v
         };
         let cap = g.error.clone();
-        let gname = if g.name.is_empty() { self.pc.as_ref().map(|p| brands::main_gpu(&p.gpus)).unwrap_or_default() } else { g.name.clone() };
-        let brand = brands::gpu(&gname);
-        let vram_tag = div().text_size(px(12.)).text_color(c(MUTED)).child(g.vram_total.map_or(String::new(), |v| format!("{} GB", gb(v))));
-        panel_logo(GREEN, brand_mark(&brand, 28.), short.to_uppercase(), vram_tag.into_any_element(), t.alerts.iter().any(|a| a.key == "gpu_temp"))
+        div()
             .child(card)
             .child(div().mt(px(8.)).child(grid(cells, 4)))
             .when_some(cap, |d, e| d.child(small(e, DIM).mt(px(6.))))
@@ -623,13 +666,17 @@ impl Dashboard {
         let mts = m0.map(|m| if m.configured > 0 { m.configured } else { m.speed }).unwrap_or(0);
         let kind = m0.map(|m| m.type_name()).unwrap_or("RAM");
         let spd = t.hw.spd.first();
-        let cyc = |v: Option<f64>| v.and_then(|v| ram::cycles(v, mts));
-        let cl = cyc(spd.and_then(|s| s.taa));
-        let timings = match (cl, cyc(spd.and_then(|s| s.trcd)), cyc(spd.and_then(|s| s.trp)), cyc(spd.and_then(|s| s.tras))) {
-            (Some(a), Some(b), Some(c0), Some(d)) => Some(format!("{a}-{b}-{c0}-{d}")),
-            _ => None,
+        let live = t.hw.mem.as_ref();
+        let tm = m0.and_then(|m| ram::timings(m, spd, live));
+        // Macs don't report timings, but run at the standard ones
+        let std_cl = m0.filter(|_| cfg!(target_os = "macos") && tm.is_none()).and_then(|m| ram::standard_cl(m.kind, mts));
+        let cl = tm.as_ref().map(|x| x.cl).or(std_cl);
+        let cl_note = match &tm {
+            Some(x) => Some(format!("{}-{}-{}-{} · {:.1} ns · {}", x.cl, x.trcd, x.trp, x.tras, ram::cas_ns(x.cl, mts).unwrap_or(0.0), x.from)),
+            None if std_cl.is_some() => Some("padrão para esta frequência".into()),
+            None => needs_sensors(t).or(spd.map(|_| "overclock manual: sem leitura".into())),
         };
-        let volt = m0.filter(|m| m.mv > 0).map(|m| m.mv as f64 / 1000.0).or(t.hw.board.dram_v);
+        let volt = m0.and_then(|m| ram::voltage(m, spd, &t.hw.cpu.dimms, t.hw.board.dram_v));
         let temp = t.hw.spd.iter().filter_map(|s| s.temp).reduce(f64::max);
         let slots_n = pc.map(|p| ram::slot_count(p) as u32).unwrap_or(0);
         let mode = pc.map(ram::channel_mode).unwrap_or("—");
@@ -639,18 +686,15 @@ impl Dashboard {
                 "Latência",
                 cl.map_or("—".into(), |v| format!("CL{v}")),
                 Some(CYAN),
-                timings.map(|tm| format!("{tm} · {:.2} ns", cl.and_then(|c0| ram::cas_ns(c0, mts)).unwrap_or(0.0))).or(needs_sensors(t)),
+                cl_note,
             ),
-            cell("Tensão", opt(volt, |v| format!("{v:.2} V")), Some(YELLOW), None),
+            cell("Tensão", opt(volt.as_ref().map(|v| v.0), |v| format!("{v:.2} V")), Some(YELLOW), volt.map(|v| v.1)),
             cell("Temperatura", opt(temp, |v| format!("{v:.0} °C")), Some(temp_col(temp)), if temp.is_none() { Some("o pente não tem sensor".into()) } else { None }),
             cell("Consumo", opt(t.cpu.mem_power, |v| format!("{v:.1} W")), None, t.cpu.mem_power.map(|_| "controlador de memória".into())),
             cell("Canais", mode.replace(" channel", "").to_string(), None, Some(format!("{} de {} slots", mods.len(), slots_n.max(mods.len() as u32)))),
         ];
         let module_rows = mods.iter().enumerate().map(|(i, m)| {
-            let s = t.hw.spd.get(i);
-            let extra = s
-                .and_then(|s| s.trfc.and_then(|v| ram::cycles(v, mts)).map(|rfc| format!(" · tRFC {rfc}")))
-                .unwrap_or_default();
+            let extra = ram::timings(m, t.hw.spd.get(i), live).and_then(|x| x.trfc).map(|rfc| format!(" · tRFC {rfc}")).unwrap_or_default();
             let b = brands::ram(m);
             let name = if b.name.is_empty() { String::new() } else { format!("{} ", b.name) };
             div().flex().items_center().gap(px(8.)).children(brand_mark(&b, 18.)).child(div().flex_1().min_w_0().child(row(

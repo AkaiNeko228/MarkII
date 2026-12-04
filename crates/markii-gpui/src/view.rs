@@ -1582,7 +1582,7 @@ impl Render for Dashboard {
                         .child(self.sources(&t))
                         .child(self.vitals(&t))
                         .when_some(self.devices_panel(), |d, p| d.child(p))
-                        .child(duo(self.cpu_panel(&t, cx), self.gpu_panel(&t)))
+                        .child(duo(self.cpu_panel(&t, cx), self.gpu_panel(&t, cx)))
                         .child(duo(self.ram_panel(&t), self.board_panel(&t)))
                         .child(duo(self.fans_panel(&t), self.cool_panel(&t)))
                         .child(duo(self.therm_panel(&t), self.disk_panel(&t)))

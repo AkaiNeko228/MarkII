@@ -77,6 +77,8 @@ pub struct CpuT {
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct GpuT {
     pub name: String,
+    /// Part of the processor, sharing the system RAM.
+    pub integrated: bool,
     pub temp: Option<u32>,
     pub load: Option<u32>,
     pub mem_load: Option<u32>,
@@ -132,7 +134,10 @@ pub struct Telemetry {
     pub host: String,
     pub uptime: u64,
     pub cpu: CpuT,
+    /// The main GPU (dedicated when there is one).
     pub gpu: GpuT,
+    /// Every GPU, dedicated ones first; `gpu` is the first.
+    pub gpus: Vec<GpuT>,
     pub mem: MemT,
     pub disks: Vec<DiskT>,
     pub net: NetT,
@@ -181,6 +186,7 @@ fn merge_gpu(mut g: GpuT, s: Option<&hw::Gpu>) -> GpuT {
     if g.error.is_some() && !s.name.is_empty() {
         g = GpuT {
             name: s.name.clone(),
+            integrated: s.integrated,
             temp: s.temp.map(|v| v.round() as u32),
             load: s.load.map(|v| v.round() as u32),
             mem_load: s.mem_load.map(|v| v.round() as u32),
@@ -199,6 +205,25 @@ fn merge_gpu(mut g: GpuT, s: Option<&hw::Gpu>) -> GpuT {
     g.voltage = s.voltage;
     g.fan_rpm = s.fan_rpm;
     g
+}
+
+/// Every GPU: the NVIDIA card NVML reads plus the others the sensor source reports.
+/// Each one only gets its own sensors.
+fn all_gpus(nv: GpuT, sensors: &[hw::Gpu]) -> Vec<GpuT> {
+    let nvidia = |g: &&hw::Gpu| brands::gpu(&g.name).key == "nvidia";
+    let mut out = Vec::new();
+    let has_nvml = nv.error.is_none();
+    if has_nvml {
+        out.push(merge_gpu(nv.clone(), sensors.iter().find(nvidia)));
+    }
+    for s in sensors.iter().filter(|s| !(has_nvml && nvidia(s))) {
+        out.push(merge_gpu(GpuT { error: Some(String::new()), ..Default::default() }, Some(s)));
+    }
+    if out.is_empty() {
+        out.push(nv);
+    }
+    out.sort_by_key(|g| g.integrated);
+    out
 }
 
 /// Which logical threads belong to each physical core. Windows numbers the two
@@ -405,6 +430,7 @@ impl Collector {
         let fans = hwsnap.as_ref().map(|h| h.fans.clone()).unwrap_or_default();
         self.pumps.update(&fans, hc.and_then(|c| c.package));
         let steady_pumps = self.pumps.pumps();
+        let gpus = all_gpus(self.gpu(), hwsnap.as_ref().map_or(&[], |h| &h.gpus));
         let mut t = Telemetry {
             ts: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
             host: System::host_name().unwrap_or_default(),
@@ -429,7 +455,8 @@ impl Collector {
                 session_min: if self.lo == u64::MAX { 0 } else { self.lo },
                 session_max: self.hi,
             },
-            gpu: merge_gpu(self.gpu(), hwsnap.as_ref().map(|h| &h.gpu)),
+            gpu: gpus[0].clone(),
+            gpus,
             mem: MemT {
                 used: self.sys.used_memory(),
                 total: self.sys.total_memory(),
@@ -488,6 +515,23 @@ impl Collector {
         let (active, fire) = self.engine.step(cfg, checks);
         t.alerts = active;
         (t, fire)
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+
+    #[test]
+    fn sensors_stay_with_their_gpu() {
+        let s = [
+            hw::Gpu { name: "AMD Radeon(TM) Graphics".into(), integrated: true, voltage: Some(0.9), ..Default::default() },
+            hw::Gpu { name: "NVIDIA GeForce RTX 4070".into(), hotspot: Some(70.0), ..Default::default() },
+        ];
+        let g = all_gpus(GpuT { name: "NVIDIA GeForce RTX 4070".into(), ..Default::default() }, &s);
+        assert_eq!(g.iter().map(|g| (g.integrated, g.hotspot, g.voltage)).collect::<Vec<_>>(), [(false, Some(70.0), None), (true, None, Some(0.9))]);
+        // no NVIDIA driver: still one entry, with the reason
+        assert!(all_gpus(GpuT { error: Some("x".into()), ..Default::default() }, &[])[0].error.is_some());
     }
 }
 

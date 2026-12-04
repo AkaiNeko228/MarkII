@@ -112,6 +112,9 @@ impl Smc {
             (b"ui8 ", 1) => b[0] as f64,
             (b"ui16", 2) => u16::from_be_bytes([b[0], b[1]]) as f64,
             (b"ui32", 4) => u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as f64,
+            // other fixed-point types: the last hex digit is the number of fraction bits
+            ([b's', b'p', _, f], 2) => i16::from_be_bytes([b[0], b[1]]) as f64 / f64::from(1u32 << (*f as char).to_digit(16)?),
+            ([b'f', b'p', _, f], 2) => u16::from_be_bytes([b[0], b[1]]) as f64 / f64::from(1u32 << (*f as char).to_digit(16)?),
             _ => return None,
         };
         Some(v)
@@ -132,26 +135,49 @@ fn plausible(v: f64) -> bool {
     v > 1.0 && v < 120.0
 }
 
-/// GPU "Device Utilization %" of the first accelerator that reports it.
-fn gpu_load() -> Option<f64> {
-    let o = Command::new("ioreg").args(["-r", "-c", "IOAccelerator", "-d", "1"]).output().ok()?;
+/// (is Intel, "Device Utilization %") of each accelerator that reports it.
+fn gpu_loads() -> Vec<(bool, f64)> {
+    let Ok(o) = Command::new("ioreg").args(["-r", "-c", "IOAccelerator", "-d", "1"]).output() else { return Vec::new() };
     let txt = String::from_utf8_lossy(&o.stdout);
-    let i = txt.find("\"Device Utilization %\"=")?;
-    txt[i + 23..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+    txt.split("+-o ")
+        .filter_map(|acc| {
+            let i = acc.find("\"Device Utilization %\"=")?;
+            let v = acc[i + 23..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+            Some((acc.lines().next()?.contains("Intel"), v))
+        })
+        .collect()
 }
 
-/// Marketing name of the GPU, from system_profiler. A Mac with two GPUs lists the
-/// discrete one (AMD/NVIDIA) first here, since that is the one worth monitoring.
-fn gpu_name() -> String {
-    let Some(o) = Command::new("system_profiler").args(["SPDisplaysDataType", "-json"]).output().ok() else { return String::new() };
+struct MacGpu {
+    name: String,
+    integrated: bool,
+    vram_mb: Option<f64>,
+}
+
+/// The GPUs system_profiler lists, dedicated (AMD/NVIDIA) first.
+fn gpus() -> Vec<MacGpu> {
+    let Ok(o) = Command::new("system_profiler").args(["SPDisplaysDataType", "-json"]).output() else { return Vec::new() };
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap_or_default();
-    let names: Vec<String> = v["SPDisplaysDataType"].as_array().into_iter().flatten().filter_map(|g| g["sppci_model"].as_str()).map(String::from).collect();
-    names.iter().find(|n| !n.contains("Intel")).or(names.first()).cloned().unwrap_or_default()
+    let mut out: Vec<MacGpu> = v["SPDisplaysDataType"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| {
+            let name = g["sppci_model"].as_str()?.trim().to_string();
+            // "4 GB" / "1536 MB"
+            let vram = g["spdisplays_vram"].as_str().or(g["_spdisplays_vram"].as_str()).unwrap_or("");
+            let n = vram.split_whitespace().next().and_then(|n| n.parse::<f64>().ok());
+            let vram_mb = n.map(|n| if vram.contains("GB") { n * 1024.0 } else { n });
+            Some(MacGpu { integrated: crate::brands::is_integrated(&name), name, vram_mb })
+        })
+        .collect();
+    out.sort_by_key(|g| g.integrated);
+    out
 }
 
 pub struct Reader {
     smc: Option<Smc>,
-    gpu_name: String,
+    gpus: Vec<MacGpu>,
 }
 
 impl Default for Reader {
@@ -162,7 +188,7 @@ impl Default for Reader {
 
 impl Reader {
     pub fn new() -> Self {
-        Self { smc: Smc::open(), gpu_name: gpu_name() }
+        Self { smc: Smc::open(), gpus: gpus() }
     }
 
     pub fn sample(&mut self) -> Sample {
@@ -177,14 +203,23 @@ impl Reader {
                 let Some(t) = smc.read(&format!("TC{hex}C")).filter(|v| plausible(*v)) else { continue };
                 cpu.s.push(s("Temperature", format!("CPU Core #{}", n + 1), Some(t)));
             }
-            let name = if self.gpu_name.is_empty() { "GPU".to_string() } else { self.gpu_name.clone() };
-            let kind = if name.contains("AMD") || name.contains("Radeon") { "GpuAmd" } else { "GpuIntel" };
-            let mut g = Hw { t: kind.into(), n: name, id: "/gpu/0".into(), ..Default::default() };
-            let gt = ["TG0P", "TG0D", "TGDD", "TG1D"].iter().find_map(|k| smc.read(k).filter(|v| plausible(*v)));
-            g.s.push(s("Temperature", "GPU Core", gt));
-            g.s.push(s("Load", "GPU Core", gpu_load()));
+            let loads = gpu_loads();
+            let two = self.gpus.len() > 1;
             // always listed when the system knows a GPU, even if no sensor answers
-            if gt.is_some() || g.s[1].v.is_some() || !self.gpu_name.is_empty() {
+            for (i, mg) in self.gpus.iter().enumerate() {
+                let kind = match crate::brands::gpu(&mg.name).key.as_str() {
+                    "nvidia" => "GpuNvidia",
+                    "amd" => "GpuAmd",
+                    _ => "GpuIntel",
+                };
+                let mut g = Hw { t: kind.into(), n: mg.name.clone(), id: format!("/gpu/{i}"), ..Default::default() };
+                // with two GPUs the TG keys are the dedicated one's; TCGC is the GPU inside the CPU
+                let keys: &[&str] = if two && mg.integrated { &["TCGC"] } else { &["TG0P", "TG0D", "TGDD", "TG1D"] };
+                g.s.push(s("Temperature", "GPU Core", keys.iter().find_map(|k| smc.read(k).filter(|v| plausible(*v)))));
+                g.s.push(s("Load", "GPU Core", loads.iter().find(|l| !two || l.0 == mg.integrated).map(|l| l.1)));
+                if !mg.integrated {
+                    g.s.push(s("SmallData", "GPU Memory Total", mg.vram_mb));
+                }
                 hw.push(g);
             }
             let mut b = Hw { t: "SuperIO".into(), n: "SMC".into(), id: "/smc/0".into(), ..Default::default() };
@@ -193,6 +228,8 @@ impl Reader {
                     b.s.push(s("Temperature", label, Some(t)));
                 }
             }
+            // memory rail; ram::voltage drops it if it is not a possible memory voltage
+            b.s.push(s("Voltage", "Memory", smc.read("VM0R")));
             let fans = smc.read("FNum").unwrap_or(0.0) as u32;
             for i in 0..fans.min(8) {
                 let rpm = smc.read(&format!("F{i}Ac"));
@@ -203,7 +240,7 @@ impl Reader {
                     b.s.push(s("Control", name, Some((100.0 * r / m).clamp(0.0, 100.0))));
                 }
             }
-            if !b.s.is_empty() {
+            if b.s.iter().any(|x| x.v.is_some()) {
                 hw.push(b);
             }
         }

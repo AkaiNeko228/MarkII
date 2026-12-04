@@ -193,6 +193,22 @@ pub fn is_virtual_gpu(name: &str) -> bool {
         .any(|w| l.contains(w))
 }
 
+/// GPUs built into the processor: Intel HD/UHD/Iris and Arc without a card model, AMD APUs.
+pub fn is_integrated(name: &str) -> bool {
+    static CARD: OnceLock<Regex> = OnceLock::new();
+    static APU: OnceLock<Regex> = OnceLock::new();
+    let l = name.to_lowercase().replace("(tm)", "").replace("(r)", "");
+    if word_arc(&l) {
+        // cards: A380, B580, A770M, Pro A60. Processors: "Arc Graphics", "Arc 140V"
+        return !re(&CARD, r"\b[ab]\d{2,3}m?\b").is_match(&l);
+    }
+    if l.contains("intel") {
+        return true;
+    }
+    // "Radeon Graphics", "Radeon Vega 8 Graphics", "Radeon R7 Graphics", "Radeon 780M"
+    re(&APU, r"radeon (graphics|r\d graphics|(rx )?vega \d{1,2} (mobile )?graphics|\d{3}m\b)").is_match(&l)
+}
+
 /// The GPU the dashboard monitors: the first discrete card, else the first real one.
 pub fn main_gpu(names: &[String]) -> String {
     let real: Vec<&String> = names.iter().filter(|n| !is_virtual_gpu(n)).collect();
@@ -357,6 +373,16 @@ mod tests {
         assert_eq!((a.name.as_str(), a.tag.as_str()), ("Intel Arc", "ARC"));
         assert_eq!(gpu("Intel(R) UHD Graphics 630").tag, "");
         assert_eq!(main_gpu(&["Intel(R) UHD Graphics 630".into(), "NVIDIA GeForce RTX 3060".into()]), "NVIDIA GeForce RTX 3060");
+    }
+
+    #[test]
+    fn integrated_gpus() {
+        for n in ["Intel(R) UHD Graphics 630", "Intel Iris Plus Graphics 640", "Intel(R) Arc(TM) Graphics", "Intel(R) Arc(TM) 140V GPU (16GB)", "AMD Radeon(TM) Graphics", "AMD Radeon(TM) RX Vega 10 Graphics", "AMD Radeon 780M Graphics"] {
+            assert!(is_integrated(n), "{n}");
+        }
+        for n in ["NVIDIA GeForce GTX 1660 SUPER", "AMD Radeon RX 7800 XT", "AMD Radeon RX 6800M", "AMD Radeon Pro 5500M", "Radeon RX Vega 64", "AMD Radeon", "Intel(R) Arc(TM) A770 Graphics", "Intel(R) Arc(TM) B580 Graphics"] {
+            assert!(!is_integrated(n), "{n}");
+        }
     }
 
     #[test]

@@ -39,9 +39,11 @@ var pc = new Computer
     IsControllerEnabled = true, IsStorageEnabled = true, IsPsuEnabled = true,
 };
 pc.Open();
+var memory = new MemoryInfo(pc);
 
 byte[] Sample()
 {
+    memory.Update(pc);
     using var ms = new MemoryStream();
     using (var w = new Utf8JsonWriter(ms))
     {
@@ -50,6 +52,24 @@ byte[] Sample()
         w.WriteBoolean("pawnio", File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PawnIO", "PawnIOLib.dll")));
         w.WriteStartArray("hw");
         foreach (var h in pc.Hardware) Write(w, h, null);
+        foreach (var x in memory.All)
+        {
+            w.WriteStartObject();
+            w.WriteString("t", x.Type);
+            w.WriteString("n", x.Name);
+            w.WriteString("id", x.Id);
+            w.WriteStartArray("s");
+            foreach (var s in x.Sensors)
+            {
+                w.WriteStartObject();
+                w.WriteString("t", s.Type);
+                w.WriteString("n", s.Name);
+                w.WriteNumber("v", s.Value);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
         w.WriteEndArray();
         w.WriteEndObject();
     }

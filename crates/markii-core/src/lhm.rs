@@ -7,7 +7,7 @@
 //! [`map`] turns a sample into the same [`HwSnapshot`] the HWiNFO reader produces,
 //! matching LHM's sensor names for Intel, AMD and NVIDIA/AMD GPUs generically.
 
-use crate::hw::{Board, Core, Cpu, Drive, Fan, Gpu, HwSnapshot, Named, Spd};
+use crate::hw::{Board, Core, Cpu, Drive, Fan, Gpu, HwSnapshot, MemLive, MemProfile, Named, Spd};
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -414,6 +414,13 @@ fn val(h: &Hw, kind: &str, names: &[&str]) -> Option<f64> {
     None
 }
 
+/// Labels of the memory supply itself. Boards also list "DIMM Termination" (half of it),
+/// "DIMM I/O", "Integrated Memory Controller", "CPU VDDIO Memory"...: not the modules' voltage.
+fn is_dram_rail(label: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?i)^\+?(v?dimm|v?dram|vmem|memory)( [a-h](/[a-h])?)?( voltage)?$").unwrap()).is_match(label.trim())
+}
+
 /// Unconnected thermistor inputs on Super I/O chips read ~100-127 °C; drop them.
 fn plausible_temp(v: f64) -> bool {
     v > 1.0 && v < 100.0
@@ -501,7 +508,7 @@ pub fn map(sm: &Sample) -> HwSnapshot {
     board.dram_v = board
         .volts
         .iter()
-        .find(|v| ["dram", "dimm", "vddq", "memory"].iter().any(|p| v.label.to_lowercase().contains(p)))
+        .find(|v| is_dram_rail(&v.label))
         .map(|v| v.value);
     let cpu_vcore = board.volts.iter().find(|v| v.label.eq_ignore_ascii_case("Vcore") || v.label.eq_ignore_ascii_case("CPU Core")).map(|v| v.value);
     snap.cpu.vcore = cpu_vcore.or(snap.cpu.vid);
@@ -521,14 +528,26 @@ pub fn map(sm: &Sample) -> HwSnapshot {
             trc: t("tRC "),
             trfc: t("tRFC1").or_else(|| t("tRFC")),
             temp: h.s.iter().find(|s| s.t == "Temperature").and_then(|s| s.v),
+            profiles: by_type("MemoryProfile")
+                .filter(|p| p.id == h.id)
+                .map(|p| {
+                    let v = |n: &str| p.s.iter().find(|s| s.n == n).and_then(|s| s.v).unwrap_or(0.0);
+                    MemProfile { name: p.n.clone(), volts: v("VDD"), tck: v("tCK"), taa: v("tAA"), trcd: v("tRCD"), trp: v("tRP"), tras: v("tRAS"), trfc: v("tRFC") }
+                })
+                .collect(),
         });
     }
+    snap.mem = by_type("MemoryController").next().and_then(|h| {
+        let v = |n: &str| h.s.iter().find(|s| s.n == n).and_then(|s| s.v).map(|v| v as u32);
+        Some(MemLive { cl: v("CL")?, trcd: v("tRCD")?, trp: v("tRP")?, tras: v("tRAS")?, trfc: v("tRFC") })
+    });
 
-    // ---- GPU (first discrete) ----
-    if let Some(h) = sm.hw.iter().find(|h| h.t == "GpuNvidia" || h.t == "GpuAmd").or_else(|| by_type("GpuIntel").next()) {
+    // ---- GPUs (dedicated first) ----
+    for h in sm.hw.iter().filter(|h| matches!(h.t.as_str(), "GpuNvidia" | "GpuAmd" | "GpuIntel") && !crate::brands::is_virtual_gpu(&h.n)) {
         let fan = h.s.iter().find(|s| s.t == "Fan").and_then(|s| s.v);
-        snap.gpu = Gpu {
+        snap.gpus.push(Gpu {
             name: h.n.clone(),
+            integrated: h.id.contains("integrated") || crate::brands::is_integrated(&h.n),
             temp: val(h, "Temperature", &["GPU Core", "GPU"]),
             hotspot: val(h, "Temperature", &["GPU Hot Spot", "Hot Spot"]),
             mem_junction: val(h, "Temperature", &["GPU Memory Junction", "GPU Memory"]),
@@ -544,8 +563,10 @@ pub fn map(sm: &Sample) -> HwSnapshot {
             vram_used_mb: val(h, "SmallData", &["GPU Memory Used", "D3D Dedicated Memory Used"]),
             vram_total_mb: val(h, "SmallData", &["GPU Memory Total"]),
             ..Default::default()
-        };
+        });
     }
+    snap.gpus.sort_by_key(|g| g.integrated);
+    snap.gpu = snap.gpus.first().cloned().unwrap_or_default();
 
     // ---- drives ----
     for h in by_type("Storage") {
