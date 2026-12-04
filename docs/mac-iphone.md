@@ -51,16 +51,22 @@ Done when:
 
 ### Benchmark and stress test on the Mac
 
-The Benchmark sheet (⏱ button) and its experimental "Teste de stress" tab live on the `tablet-pessoal` branch, not on `main` yet. Bring them in with `git fetch origin && git merge origin/tablet-pessoal` once the Mac app opens. The code is:
+The Benchmark sheet (⏱ button) and its experimental "Teste de stress" tab are on `main`. The code is:
 - `crates/markii-core/src/bench.rs`: benchmark (CPU 1 core / all cores, memory copy, disk write/read).
 - `crates/markii-core/src/stress.rs` and `gpu_stress.rs`: stress loads, the CSV of every reading, temperature cut-offs.
 - `crates/markii-gpui/src/bench_view.rs` and `stress_view.rs`: the screens.
 
-What the Mac needs:
-- **GPU load**: `gpu_stress.rs` uses wgpu with only the `vulkan` feature (DirectX 12 clashed with GPUI's `windows` crate). On macOS add the `metal` feature under `[target.'cfg(target_os = "macos")'.dependencies]` and use `wgpu::Backends::METAL` there.
-- **Uncached disk read**: `open_uncached` in `bench.rs` only bypasses the cache on Windows. On macOS set `F_NOCACHE` with `libc::fcntl(fd, libc::F_NOCACHE, 1)` after opening, and do the same in `drop_cache` (`libc` is already a dependency on every Unix). The merge may also conflict in `markii-core/Cargo.toml` (wgpu next to the `cfg(unix)` libc) and in `lib.rs` / `main.rs` / `view.rs`: keep both sides.
+On the Mac:
+- **GPU load**: wgpu uses Metal there (`metal` feature in `markii-core/Cargo.toml`).
+- **Uncached disk read**: `open_uncached` in `bench.rs` drops the file's cached pages and sets `F_NOCACHE`.
 - **Readings for the CSV**: `stress::readings()` reads `Telemetry`, so whatever the SMC reader fills in (temperatures, fans, CPU power from `PCPC`/`PC0C` if present) shows up in the file without more work.
 - **Keep the rules**: the test stops when the sheet or Mark II closes (`stop_helpers()` stops both), and it stays marked experimental.
+
+### GPUs and RAM on the Mac (v0.9.1)
+
+`mac.rs` lists every GPU `system_profiler` reports, so a Mac with two shows the Dedicada / Integrada / As duas switch. The memory voltage comes from the SMC key `VM0R`. macOS doesn't report timings: the panel shows the standard CL for the speed.
+
+Still to check on a real Mac: the two-GPU panel, `VM0R`, and the GPU and disk loads of the stress test.
 
 ## 2. iPhone app
 

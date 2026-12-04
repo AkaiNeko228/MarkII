@@ -387,7 +387,24 @@ pub(crate) fn open_uncached(p: &std::path::Path) -> std::io::Result<std::fs::Fil
     std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_NO_BUFFERING).open(p)
 }
 
-#[cfg(not(windows))]
+/// macOS: forget the pages the write left in the cache, then read without caching.
+#[cfg(target_os = "macos")]
+pub(crate) fn open_uncached(p: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::io::AsRawFd;
+    let f = std::fs::File::open(p)?;
+    let len = f.metadata()?.len() as usize;
+    unsafe {
+        let m = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, f.as_raw_fd(), 0);
+        if m != libc::MAP_FAILED {
+            libc::msync(m, len, libc::MS_INVALIDATE);
+            libc::munmap(m, len);
+        }
+        libc::fcntl(f.as_raw_fd(), libc::F_NOCACHE, 1);
+    }
+    Ok(f)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn open_uncached(p: &std::path::Path) -> std::io::Result<std::fs::File> {
     std::fs::File::open(p)
 }

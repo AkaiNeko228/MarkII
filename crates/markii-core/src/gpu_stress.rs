@@ -1,5 +1,5 @@
 //! GPU load for the stress test: a compute shader full of multiply-adds, sent
-//! over and over to the fastest GPU (DirectX 12 / Vulkan through wgpu).
+//! over and over to the fastest GPU (Vulkan, or Metal on the Mac, through wgpu).
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const SHADER: &str = r#"
