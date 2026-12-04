@@ -289,6 +289,21 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 - A barra do topo não sai mais da janela: os botões descem para uma segunda linha quando falta espaço.
 - "Sair" na bandeja agora encerra tudo, igual a fechar a janela.
 
+## v0.9.1 (beta)
+
+### Memória RAM
+- **Latência (CL) e tRFC**: nos Ryzen, os valores em uso são lidos do controlador de memória. Nos outros PCs, vêm do perfil XMP/EXPO que está ativo ou do padrão JEDEC do pente. O painel mostra de onde veio cada valor.
+- **DDR5**: o CL agora é sempre par, como na especificação (antes aparecia 39 em vez de 40).
+- Com overclock manual que não dá para ler, o painel mostra "—" em vez de um número errado.
+- **Tensão**: o app não confunde mais a tensão dos pentes com outras da placa-mãe (terminação, controlador de memória). Em DDR5 com XMP/EXPO, mostra a tensão do perfil.
+
+### Placas de vídeo
+- **Dedicada e integrada separadas**: em PCs com as duas, o painel tem um botão para ver a dedicada, a integrada ou as duas.
+- Os sensores da GPU integrada não se misturam mais com os da placa NVIDIA.
+
+### Mac
+- As duas GPUs, com o mesmo botão, e a tensão da memória. O macOS não informa o CL: o app mostra o valor padrão da frequência.
+
 ## Próximos sprints
 
 - Sprint 3: histórico gravado em disco e gráficos de longo prazo

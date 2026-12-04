@@ -35,6 +35,8 @@ pub struct Config {
     pub sensors_admin: bool,
     /// CPU panel view: "cores" | "threads" | "both"
     pub cpu_view: String,
+    /// GPU panel, when there are both kinds: "dedicada" | "integrada" | "ambas"
+    pub gpu_view: String,
     /// "grafite" (default) | "roxo" | "carmesim" | "azul" (GPUI) | "lavanda" | "menta" | "pistache" (dark pastel) | "vicecity" (neon)
     pub theme: String,
     /// Show the Mark II panel inside SteamVR (right wrist) while SteamVR runs.
@@ -70,6 +72,7 @@ impl Default for Config {
             cooling: "auto".into(),
             sensors_admin: true,
             cpu_view: "cores".into(),
+            gpu_view: "dedicada".into(),
             theme: "grafite".into(),
             vr_overlay: false,
             vr_mode: "relogio".into(),

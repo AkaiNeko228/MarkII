@@ -59,6 +59,8 @@ pub struct Cpu {
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct Gpu {
     pub name: String,
+    /// Part of the processor (Intel UHD/Iris, AMD APU).
+    pub integrated: bool,
     pub temp: Option<f64>,
     pub hotspot: Option<f64>,
     pub mem_junction: Option<f64>,
@@ -125,6 +127,31 @@ pub struct Spd {
     pub trc: Option<f64>,
     pub trfc: Option<f64>,
     pub temp: Option<f64>,
+    /// XMP / EXPO profiles stored in the module.
+    pub profiles: Vec<MemProfile>,
+}
+
+/// An XMP / EXPO profile (times in ns).
+#[derive(Serialize, Clone, Default, Debug)]
+pub struct MemProfile {
+    pub name: String,
+    pub volts: f64,
+    pub tck: f64,
+    pub taa: f64,
+    pub trcd: f64,
+    pub trp: f64,
+    pub tras: f64,
+    pub trfc: f64,
+}
+
+/// Timings the memory controller is using right now, in clock cycles.
+#[derive(Serialize, Clone, Default, Debug)]
+pub struct MemLive {
+    pub cl: u32,
+    pub trcd: u32,
+    pub trp: u32,
+    pub tras: u32,
+    pub trfc: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Default, Debug)]
@@ -138,10 +165,14 @@ pub struct Drive {
 #[derive(Serialize, Clone, Default, Debug)]
 pub struct HwSnapshot {
     pub cpu: Cpu,
+    /// The main GPU (dedicated when there is one).
     pub gpu: Gpu,
+    /// Every GPU the source reports, dedicated ones first.
+    pub gpus: Vec<Gpu>,
     pub fans: Vec<Fan>,
     pub board: Board,
     pub spd: Vec<Spd>,
+    pub mem: Option<MemLive>,
     pub drives: Vec<Drive>,
 }
 
@@ -262,7 +293,7 @@ pub fn map(r: &[Reading], ov: &HashMap<String, String>) -> HwSnapshot {
         chips.insert(slot.to_string(), if ov.contains_key(&key) { f.get(&key, TEMP, "", &[]) } else { None });
     }
 
-    HwSnapshot {
+    let mut snap = HwSnapshot {
         cpu: Cpu {
             name: device_name(r, "CPU [#0]"),
             package: f.get("cpu.package", TEMP, c, &["CPU Package"]),
@@ -310,5 +341,10 @@ pub fn map(r: &[Reading], ov: &HashMap<String, String>) -> HwSnapshot {
         },
         fans,
         ..Default::default()
+    };
+    if !snap.gpu.name.is_empty() {
+        snap.gpu.integrated = crate::brands::is_integrated(&snap.gpu.name);
+        snap.gpus.push(snap.gpu.clone());
     }
+    snap
 }

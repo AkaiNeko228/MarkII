@@ -239,7 +239,9 @@ impl Reader {
                 }
                 "amdgpu" => {
                     let dev = chip.dir.join("device");
-                    let mut g = Hw { t: "GpuAmd".into(), n: "AMD Radeon".into(), id: "/gpu-amd/0".into(), ..Default::default() };
+                    // the kernel hides the power cap on GPUs built into the processor
+                    let apu = !chip.dir.join("power1_cap").exists();
+                    let mut g = Hw { t: "GpuAmd".into(), n: if apu { "AMD Radeon Graphics" } else { "AMD Radeon" }.into(), id: "/gpu-amd/0".into(), ..Default::default() };
                     for ((kind, idx), (l, v)) in &chip.inputs {
                         let l = l.clone().unwrap_or_default();
                         match (kind.as_str(), l.as_str()) {
@@ -281,6 +283,12 @@ impl Reader {
                     }
                 }
                 _ => {}
+            }
+        }
+        // Intel integrated GPU: always at PCI 00:02.0; i915 only reports its clock
+        if let Ok(rd) = fs::read_dir("/sys/bus/pci/devices/0000:00:02.0/drm") {
+            if let Some(mhz) = rd.flatten().find_map(|e| num(&e.path().join("gt_cur_freq_mhz"))) {
+                hw.push(Hw { t: "GpuIntel".into(), n: "Intel Graphics".into(), id: "/gpu-intel-integrated/0".into(), s: vec![s("Clock", "GPU Core", Some(mhz))], ..Default::default() });
             }
         }
         hw.insert(0, cpu);
