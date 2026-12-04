@@ -255,9 +255,6 @@ impl Dashboard {
                 }
                 Ok(if fails.is_empty() { format!("aplicado em {} dispositivo(s)", devs.len()) } else { fails.join(" · ") })
             })();
-            if r.as_ref().is_ok_and(|m| m.starts_with("aplicado")) {
-                crate::sound::play(crate::sound::Sound::Ok);
-            }
             *msg.lock().unwrap() = r.unwrap_or_else(|e| format!("erro: {e}"));
             *busy.lock().unwrap() = false;
         });

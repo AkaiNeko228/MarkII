@@ -304,6 +304,10 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 ### Mac
 - As duas GPUs, com o mesmo botão, e a tensão da memória. O macOS não informa o CL: o app mostra o valor padrão da frequência.
 
+## v0.9.2 (beta)
+
+- **Sem sons**: o Mark II não toca mais nenhum som (abertura, alerta, alerta resolvido e confirmação). Os alertas continuam no painel e nas notificações.
+
 ## Próximos sprints
 
 - Sprint 3: histórico gravado em disco e gráficos de longo prazo

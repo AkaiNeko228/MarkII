@@ -31,7 +31,6 @@ GPUI runs on macOS natively. The gaps are the platform-specific parts. Today the
 | System info (`pcinfo::collect`) | `cfg(not(linux))` runs **PowerShell** | Add a `pcinfo_mac.rs`. Use `sysctl` (cpu brand, cores), `system_profiler SPHardwareDataType SPDisplaysDataType SPMemoryDataType -json` (model, GPUs, RAM) and `diskutil`/sysinfo (disks). Keep it `cfg(target_os = "macos")`. |
 | Temperatures and fans (`lhm.rs` `run`) | Windows: LHM helper. Linux: `linux::Reader`. Other systems: "sistema não suportado" | Read the **SMC** through IOKit on Intel: CPU `TC0P`/`TC0D`/`TCXC`, GPU `TG0P`/`TG0D`, fans `FNum` and `F{n}Ac`. A small `mac.rs` reader with the same output as `linux::Reader` keeps the rest of the code unchanged. Check a crate such as `macsmc` before writing raw IOKit calls. |
 | GPU load | NVML (NVIDIA) and LHM | NVML is absent on Mac. Read `PerformanceStatistics` → "Device Utilization %" from `IOAccelerator` (`ioreg -r -c IOAccelerator -d 1` shows it). |
-| Sounds (`sound.rs`) | `PlaySoundA` | macOS: write the WAV to a temp file and play it with `afplay`, or use `NSSound`. |
 | VR panel (`vr.rs`) | SteamVR via OpenVR | Not available on Mac. Hide the VR button and settings on macOS. |
 | RGB (OpenRGB) | Ships `OpenRGB.exe` / AppImage | Leave it off on Mac at first (hide or show "não disponível no Mac"). |
 | Tray | `tray-icon` on Windows only | `tray-icon` also supports macOS. Optional. |

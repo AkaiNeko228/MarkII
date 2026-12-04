@@ -12,14 +12,6 @@ use std::time::{Duration, Instant};
 pub struct Config {
     pub alerts_enabled: bool,
     pub notify: bool,
-    /// Short sounds when an alert fires / clears and when an action works.
-    pub sounds: bool,
-    /// The user's own .wav for each sound (copied to <config>/sons/); empty = silent.
-    pub sound_alert: String,
-    pub sound_clear: String,
-    pub sound_ok: String,
-    /// Played once when the app opens; empty = Mark II's own.
-    pub sound_start: String,
     pub cpu_temp: f64,
     pub gpu_temp: f64,
     pub ram_pct: f64,
@@ -76,11 +68,6 @@ impl Default for Config {
             theme: "grafite".into(),
             vr_overlay: false,
             vr_mode: "relogio".into(),
-            sounds: true,
-            sound_alert: String::new(),
-            sound_clear: String::new(),
-            sound_ok: String::new(),
-            sound_start: String::new(),
             remote_enabled: false,
             remote_port: 47820,
             remote_tokens: Vec::new(),

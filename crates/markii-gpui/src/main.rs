@@ -5,7 +5,6 @@ mod bench_view;
 mod draw;
 mod panels;
 mod rgb_view;
-mod sound;
 mod stress_view;
 mod theme;
 mod update;
@@ -41,7 +40,12 @@ pub fn notify(title: &str, body: &str) {
                 let _ = notify_rust::set_application(if bundled { "com.akaineko.markii" } else { "com.apple.Finder" });
             });
         }
-        let _ = notify_rust::Notification::new().summary(&title).body(&body).show();
+        let mut n = notify_rust::Notification::new();
+        n.summary(&title).body(&body);
+        // Windows and macOS are silent by default; Linux desktops may add a sound.
+        #[cfg(target_os = "linux")]
+        n.hint(notify_rust::Hint::SuppressSound(true));
+        let _ = n.show();
     });
 }
 
@@ -199,13 +203,7 @@ fn main() {
     let cfg_path = config_path();
     let cfg = Arc::new(Mutex::new(Config::load(&cfg_path)));
     theme::set_theme(&cfg.lock().unwrap().theme);
-    {
-        let c = cfg.lock().unwrap();
-        sound::set_enabled(c.sounds);
-        sound::set_custom(&c.sound_alert, &c.sound_clear, &c.sound_ok, &c.sound_start);
-        sound::play(sound::Sound::Start);
-        update::check();
-    }
+    update::check();
     let pc: Arc<Mutex<Option<PcInfo>>> = Arc::new(Mutex::new(None));
 
     {
@@ -350,7 +348,6 @@ fn main() {
             #[cfg(windows)]
             let _keep = (show_i, quit_i);
             let mut last_anim = Instant::now();
-            let mut had_alerts = false;
             let mut frame: u32 = 0;
             loop {
                 cx.background_executor().timer(Duration::from_millis(80)).await;
@@ -367,17 +364,6 @@ fn main() {
 
                 // New samples from the collector thread.
                 while let Ok((t, fire)) = rx.try_recv() {
-                    {
-                        let c = cfg.lock().unwrap();
-                        sound::set_enabled(c.sounds);
-                        sound::set_custom(&c.sound_alert, &c.sound_clear, &c.sound_ok, &c.sound_start);
-                    }
-                    if !fire.is_empty() {
-                        sound::play(sound::Sound::Alert);
-                    } else if had_alerts && t.alerts.is_empty() {
-                        sound::play(sound::Sound::Clear);
-                    }
-                    had_alerts = !t.alerts.is_empty();
                     if cfg.lock().unwrap().notify {
                         for a in &fire {
                             notify(&format!("Mark II · {}", a.title), &format!("{:.0} {} (limite {:.0} {})", a.value, a.unit, a.limit, a.unit));

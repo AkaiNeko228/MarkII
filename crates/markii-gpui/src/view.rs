@@ -175,16 +175,6 @@ pub(crate) fn sheet_closed(key: &'static str) {
     sheets().lock().unwrap().remove(key);
 }
 
-/// Where the user's .wav for each sound is kept in the config.
-fn sound_field(c: &mut Config, s: crate::sound::Sound) -> &mut String {
-    match s {
-        crate::sound::Sound::Alert => &mut c.sound_alert,
-        crate::sound::Sound::Clear => &mut c.sound_clear,
-        crate::sound::Sound::Ok => &mut c.sound_ok,
-        crate::sound::Sound::Start => &mut c.sound_start,
-    }
-}
-
 /// Builds made outside the release scripts (package.ps1 / CI set MARKII_RELEASE)
 /// are test builds and say so: an ALPHA badge, "(alpha)" in the title and the log.
 pub(crate) const ALPHA: bool = option_env!("MARKII_RELEASE").is_none();
@@ -1157,91 +1147,6 @@ GPU: {}
                     .child(h3("Alertas"))
                     .child(toggle("t-alerts", "Alertas ativos", s.alerts_enabled, |s| s.alerts_enabled = !s.alerts_enabled))
                     .child(toggle("t-notify", "Notificação do Windows", s.notify, |s| s.notify = !s.notify))
-                    .child(toggle("t-sounds", "Sons (alerta, alerta resolvido, confirmações e abertura)", s.sounds, |s| s.sounds = !s.sounds))
-                    .child(div().mt(px(4.)).text_size(px(12.)).text_color(c(MUTED)).child("Sons do Mark II, ou escolha seus próprios .wav"))
-                    .children(
-                        [
-                            (crate::sound::Sound::Alert, "Alerta", s.sound_alert.clone()),
-                            (crate::sound::Sound::Clear, "Alerta resolvido", s.sound_clear.clone()),
-                            (crate::sound::Sound::Ok, "Confirmação", s.sound_ok.clone()),
-                            (crate::sound::Sound::Start, "Ao abrir o app", s.sound_start.clone()),
-                        ]
-                        .into_iter()
-                        .map(|(snd, name, path)| {
-                            let custom = !path.is_empty();
-                            let has_default = crate::sound::default_wav(snd).is_some();
-                            let small_btn = |id: String, txt: &'static str| {
-                                div()
-                                    .id(SharedString::from(id))
-                                    .px(px(8.))
-                                    .py(px(2.))
-                                    .rounded(px(4.))
-                                    .border_1()
-                                    .border_color(c(LINE2))
-                                    .text_size(px(12.))
-                                    .cursor_pointer()
-                                    .hover(|st| st.bg(c(PANEL2)))
-                                    .child(txt)
-                            };
-                            let tag = format!("{snd:?}");
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .py(px(2.))
-                                .child(div().w(px(120.)).text_size(px(12.5)).child(name))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(12.))
-                                        .text_color(c(if custom { GREEN } else { DIM }))
-                                        .child(if custom { "seu .wav" } else if has_default { "padrão do Mark II" } else { "sem som" }),
-                                )
-                                .child(small_btn(format!("snd-pick-{tag}"), "Escolher .wav…").on_click(cx.listener(move |_, _, _, cx| {
-                                    let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Usar este .wav".into()) });
-                                    cx.spawn(async move |this, cx| {
-                                        let Ok(Ok(Some(paths))) = rx.await else { return };
-                                        let Some(src) = paths.into_iter().next() else { return };
-                                        let r = crate::sound::import_wav(&src, snd);
-                                        let _ = this.update(cx, |v, cx| {
-                                            v.save_msg = match r {
-                                                Ok(dst) => {
-                                                    let d = dst.to_string_lossy().to_string();
-                                                    if let Some(s) = v.settings.as_mut() {
-                                                        *sound_field(s, snd) = d.clone();
-                                                    }
-                                                    crate::sound::play_file(&d);
-                                                    format!("{} → {}", name, src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).into()
-                                                }
-                                                Err(e) => format!("não usei esse arquivo: {e}").into(),
-                                            };
-                                            cx.notify();
-                                        });
-                                    })
-                                    .detach();
-                                })))
-                                .when(custom || has_default, |d| {
-                                    d.child(small_btn(format!("snd-play-{tag}"), "▶").on_click(cx.listener(move |this, _, _, cx| {
-                                        let file = this.settings.as_mut().map(|s| sound_field(s, snd).clone()).unwrap_or_default();
-                                        if file.is_empty() {
-                                            crate::sound::play_default(snd);
-                                        } else if !crate::sound::play_file(&file) {
-                                            this.save_msg = format!("{name}: não consegui ler o .wav").into();
-                                            cx.notify();
-                                        }
-                                    })))
-                                })
-                                .when(custom, |d| {
-                                    d.child(small_btn(format!("snd-del-{tag}"), "✕").on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(s) = this.settings.as_mut() {
-                                            sound_field(s, snd).clear();
-                                        }
-                                        cx.notify();
-                                    })))
-                                })
-                        }),
-                    )
                     .child(
                         div()
                             .flex()
@@ -1477,7 +1382,6 @@ GPU: {}
                         this.save_msg = match markii_core::log::save_report(&header) {
                             Ok(p) => {
                                 markii_core::log::reveal(&p);
-                                crate::sound::play(crate::sound::Sound::Ok);
                                 format!("log criado: {}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).into()
                             }
                             Err(e) => format!("não consegui criar o log: {e}").into(),
