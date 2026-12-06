@@ -77,7 +77,8 @@ Mark II v$ver - versao $label
    "Instalar PawnIO" no aviso. O instalador oficial ja vem nesta pasta
    (PawnIO_setup.exe); nada e baixado da internet.
 
-Sensores: LibreHardwareMonitorLib (MPL-2.0) + driver PawnIO (GPL-2.0), veja a pasta licencas.
+Sensores: LibreHardwareMonitorLib (MPL-2.0) + driver PawnIO (GPL-2.0) + modulo IntelMCHBAR
+do PawnIO.Modules (LGPL-2.1, https://github.com/namazso/PawnIO.Modules), veja a pasta licencas.
 O servico de sensores so envia dados para o app; ele nao recebe comandos.
 Configuracoes: %APPDATA%\com.akaineko.markii\config.json
 "@
@@ -110,7 +111,7 @@ $builds = @(
     @{ name = "windows-x64";       exe = "MarkII.exe";       src = "target\release\markii.exe";       label = "GPUI (nativa)"; rgb = $true },
     @{ name = "tauri-windows-x64"; exe = "MarkII-Tauri.exe"; src = "target\release\markii-tauri.exe"; label = "Tauri (interface web, requer WebView2)"; rgb = $false }
 ) | Where-Object { $Tauri -or -not $_.name.StartsWith("tauri") }
-$required = @("markii-sensors.exe", "PawnIO_setup.exe", "LEIA-ME.txt", "licencas\PawnIO-GPL-2.0.txt", "licencas\LibreHardwareMonitor-MPL-2.0.txt", "licencas\Simple-Icons-CC0.txt")
+$required = @("markii-sensors.exe", "PawnIO_setup.exe", "LEIA-ME.txt", "licencas\PawnIO-GPL-2.0.txt", "licencas\LibreHardwareMonitor-MPL-2.0.txt", "licencas\PawnIO.Modules-LGPL-2.1.txt", "licencas\Simple-Icons-CC0.txt")
 
 foreach ($b in $builds) {
     $dir = "dist\v$ver\$($b.name)"
@@ -121,6 +122,7 @@ foreach ($b in $builds) {
     Copy-Item "vendor\pawnio\PawnIO_setup.exe" $dir
     Copy-Item "vendor\pawnio\COPYING.txt" "$dir\licencas\PawnIO-GPL-2.0.txt"
     Copy-Item "vendor\LibreHardwareMonitor-MPL-2.0.txt" "$dir\licencas\LibreHardwareMonitor-MPL-2.0.txt"
+    Copy-Item "sensors\pawnio-modules\COPYING.txt" "$dir\licencas\PawnIO.Modules-LGPL-2.1.txt"
     Copy-Item "crates\markii-core\assets\logos\LICENSE-CC0.md" "$dir\licencas\Simple-Icons-CC0.txt"
     if ($b.rgb) {
         Copy-Item $orgbDir "$dir\openrgb" -Recurse

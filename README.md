@@ -308,6 +308,12 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 
 - **Sem sons**: o Mark II não toca mais nenhum som (abertura, alerta, alerta resolvido e confirmação). Os alertas continuam no painel e nas notificações.
 
+## v0.9.3 (beta)
+
+- **Timings da RAM em uso nos Intel**: CL, tRCD, tRP e tRAS agora são lidos do controlador de memória, como já era nos Ryzen, e funcionam mesmo com overclock manual. Na 6ª a 10ª geração, o tRFC também.
+- Isso usa o módulo oficial `IntelMCHBAR` do PawnIO (LGPL-2.1), que só lê.
+- Testado num i7-9700. Nas outras gerações, se o valor lido não fizer sentido, o painel volta para o perfil XMP ou o padrão do pente.
+
 ## Próximos sprints
 
 - Sprint 3: histórico gravado em disco e gráficos de longo prazo

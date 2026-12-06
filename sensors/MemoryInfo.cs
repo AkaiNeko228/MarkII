@@ -1,8 +1,12 @@
 // Real memory timings. LibreHardwareMonitor only reports the JEDEC minimum times of the
 // SPD, which are not what a kit with XMP/EXPO runs at. This adds, read-only:
-//   "MemoryController"  timings in use, in clocks (AMD Zen memory controller registers)
+//   "MemoryController"  timings in use, in clocks (AMD Zen registers, or Intel MCHBAR through
+//                       PawnIO's signed IntelMCHBAR module, which only maps the window to read)
 //   "MemoryProfile"     the XMP / EXPO profiles stored in each module (ns and volts)
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using LibreHardwareMonitor.Hardware;
 using LibreHardwareMonitor.PawnIo;
 using RAMSPDToolkit.I2CSMBus;
@@ -22,8 +26,13 @@ sealed class MemoryInfo
 
     public MemoryInfo(Computer pc)
     {
-        if (!pc.Hardware.Any(h => h.HardwareType == HardwareType.Cpu && h.Identifier.ToString().StartsWith("/amdcpu"))) return;
-        try { ReadZen(); } catch { }
+        var cpu = pc.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Cpu)?.Identifier.ToString() ?? "";
+        try
+        {
+            if (cpu.StartsWith("/amdcpu")) ReadZen();
+            else if (cpu.StartsWith("/intelcpu")) ReadIntel();
+        }
+        catch { }
     }
 
     /// The library may find the modules a few seconds after it opens, so this is called
@@ -79,6 +88,116 @@ sealed class MemoryInfo
             if (held) pci.ReleaseMutex();
             smn.Close();
         }
+    }
+
+    // ---------------------------------------------------------------- timings in use (Intel)
+    // Register layouts per memory controller generation (offsets as documented by memtest86+).
+    enum Imc { None, Skylake, RocketLake, AlderLake, MeteorLake }
+
+    static Imc IntelImc()
+    {
+        if (!X86Base.IsSupported) return Imc.None;
+        uint eax = (uint)X86Base.CpuId(1, 0).Eax;
+        if ((eax >> 8 & 0xF) != 6) return Imc.None;
+        uint model = (eax >> 4 & 0xF) | (eax >> 12 & 0xF0);
+        return model switch
+        {
+            0x5E or 0x9E or 0xA5 => Imc.Skylake,           // 6th to 10th gen desktop and H
+            0xA7 => Imc.RocketLake,                         // 11th gen desktop
+            0x97 or 0x9A or 0xB7 or 0xBA or 0xBF => Imc.AlderLake, // 12th to 14th gen
+            0xAA or 0xC5 or 0xC6 or 0xBD or 0xCC => Imc.MeteorLake, // Core Ultra
+            _ => Imc.None,
+        };
+    }
+
+    void ReadIntel()
+    {
+        var imc = IntelImc();
+        if (imc == Imc.None) return;
+        using var asm = typeof(MemoryInfo).Assembly.GetManifestResourceStream("IntelMCHBAR.bin");
+        if (asm == null) return;
+        using var bin = new MemoryStream();
+        asm.CopyTo(bin);
+        using var mod = PawnModule.Load(bin.ToArray());
+        if (mod == null) return;
+        uint R(uint off) => mod.ReadDword(off) ?? 0xFFFFFFFF;
+
+        uint cl, rcd, rp, ras, rfc = 0;
+        if (imc is Imc.Skylake or Imc.RocketLake)
+        {
+            // second channel when the first has no DIMM
+            uint o = (R(0x500C) & 0x003F003F) != 0 ? 0u : 0x400u;
+            uint pre = R(0x4000 + o);
+            cl = R(0x4070 + o) >> 16 & 0x1F;
+            rp = rcd = pre & 0x3F; // one setting for both on these controllers
+            ras = imc == Imc.Skylake ? pre >> 8 & 0x7F : pre >> 9 & 0x7F;
+            if (imc == Imc.Skylake)
+            {
+                // refresh register: tREFI in the low 16 bits, tRFC above it
+                uint rf = R(0x423C + o);
+                if ((rf & 0xFFFF) > 1000) rfc = rf >> 16 & 0x3FF;
+            }
+        }
+        else
+        {
+            // second controller when the first has no DIMM (all ones = absent)
+            uint o = R(0xD80C) != 0xFFFFFFFF && (R(0xD80C) & 0x007F007F) != 0 ? 0u : 0x10000u;
+            if (imc == Imc.MeteorLake && (R(o + 0xD80C) & 0x007F007F) == 0 && (R(o + 0xD810) & 0x007F007F) != 0) o += 0x800;
+            cl = R(0xE070 + o) >> 16 & 0x7F;
+            rp = R(0xE000 + o) & 0xFF;
+            if (imc == Imc.AlderLake)
+            {
+                uint act = R(0xE004 + o);
+                ras = act >> 10 & 0x1FF;
+                rcd = act >> 19 & 0xFF;
+            }
+            else
+            {
+                ras = R(0xE004 + o) >> 13 & 0x1FF;
+                rcd = R(0xE138 + o) >> 22 & 0xFF;
+            }
+        }
+        if (cl is < 5 or > 80 || rcd is < 5 or > 120 || rp is < 5 or > 120 || ras is < 10 or > 255) return;
+        _live.Add(new("MemoryController", "Intel", "/memctl/0",
+            [new("Timing", "CL", cl), new("Timing", "tRCD", rcd), new("Timing", "tRP", rp), new("Timing", "tRAS", ras),
+             .. rfc is >= 50 and <= 1023 ? [new Reading("Timing", "tRFC", rfc)] : Array.Empty<Reading>()]));
+    }
+
+    /// A PawnIO module loaded from bytes. PawnIO only runs modules signed by its author; this
+    /// one maps the memory controller window and has no write function.
+    sealed class PawnModule : IDisposable
+    {
+        const uint Dev = 41394u << 16;
+        const uint LoadBinary = Dev | 0x821 << 2, Execute = Dev | 0x841 << 2;
+        readonly SafeFileHandle _h;
+        PawnModule(SafeFileHandle h) => _h = h;
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[]? outBuf, int outSize, out int returned, IntPtr overlapped);
+
+        public static PawnModule? Load(byte[] bin)
+        {
+            var h = CreateFileW(@"\\?\GLOBALROOT\Device\PawnIO", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (h.IsInvalid) return null;
+            if (DeviceIoControl(h, LoadBinary, bin, bin.Length, null, 0, out _, IntPtr.Zero)) return new PawnModule(h);
+            h.Dispose();
+            return null;
+        }
+
+        public uint? ReadDword(uint offset)
+        {
+            var input = new byte[32 + 8];
+            Encoding.ASCII.GetBytes("ioctl_read_dword").CopyTo(input, 0);
+            BitConverter.GetBytes((long)offset).CopyTo(input, 32);
+            var output = new byte[8];
+            return DeviceIoControl(_h, Execute, input, input.Length, output, output.Length, out int n, IntPtr.Zero) && n == 8
+                ? (uint)BitConverter.ToInt64(output, 0) : null;
+        }
+
+        public void Dispose() => _h.Dispose();
     }
 
     // ---------------------------------------------------------------- XMP / EXPO profiles

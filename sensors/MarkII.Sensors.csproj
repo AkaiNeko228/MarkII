@@ -19,4 +19,8 @@
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- PawnIO.Modules 0.2.12, signed by its author (LGPL-2.1-or-later, see pawnio-modules/) -->
+    <EmbeddedResource Include="pawnio-modules\IntelMCHBAR.bin" LogicalName="IntelMCHBAR.bin" />
+  </ItemGroup>
 </Project>
