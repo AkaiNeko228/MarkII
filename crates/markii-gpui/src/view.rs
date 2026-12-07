@@ -535,6 +535,24 @@ GPU: {}
                             }))
                             .child("⚙  Configurações"),
                     )
+                    .child(
+                        div()
+                            .id("open-bench")
+                            .px(px(12.))
+                            .py(px(6.))
+                            .border_1()
+                            .border_color(c(LINE2))
+                            .rounded(px(6.))
+                            .text_color(c(MUTED))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(c(TEXT)).border_color(c(MUTED)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_bench();
+                                cx.notify();
+                            }))
+                            .child("⏱  Benchmark"),
+                    )
                     .when(!cfg!(target_os = "macos"), |d| {
                     d
                     .child(
@@ -554,24 +572,6 @@ GPU: {}
                                 cx.notify();
                             }))
                             .child("◆  RGB"),
-                    )
-                    .child(
-                        div()
-                            .id("open-bench")
-                            .px(px(12.))
-                            .py(px(6.))
-                            .border_1()
-                            .border_color(c(LINE2))
-                            .rounded(px(6.))
-                            .text_color(c(MUTED))
-                            .text_size(px(12.))
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(c(TEXT)).border_color(c(MUTED)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_bench();
-                                cx.notify();
-                            }))
-                            .child("⏱  Benchmark"),
                     )
                     .child({
                         // VR mode on/off in one click (off = no overlay process at all)
