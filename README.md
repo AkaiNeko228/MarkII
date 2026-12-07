@@ -14,7 +14,7 @@ Painel escuro, em tempo real, do que acontece dentro do seu PC: a CPU com cada n
 |---|---|---|
 | **Windows 10/11 (x64)** | GPUI nativo, com sensores completos (CPU, ventoinhas, placa-mãe) e RGB | zip em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest) |
 | **Linux (x64)** | GPUI nativo, sensores direto do kernel, sem administrador | `.tar.gz` em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest) |
-| **Mac (Intel, macOS 13+)** | GPUI nativo, temperaturas e ventoinhas pelo SMC | `.zip` em [Releases](https://github.com/AkaiNeko228/MarkII/releases) (a partir da v0.8.5, pré-release) |
+| **Mac (Intel, macOS 13+)** | GPUI nativo, temperaturas e ventoinhas pelo SMC | `.zip` em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest) |
 | **Android, Quest, Pico** | app que lê o PC pela rede local | APK em [Releases](https://github.com/AkaiNeko228/MarkII/releases/latest), por sideload |
 | **iPhone** | app SwiftUI que lê o PC pela rede local | só o código, em `ios/`: compile no Xcode (veja abaixo) |
 
@@ -23,6 +23,8 @@ Painel escuro, em tempo real, do que acontece dentro do seu PC: a CPU com cada n
 O app não é assinado. Na primeira vez, clique com o botão direito em **Mark II** e escolha **Abrir**. No Mac não há painel do SteamVR nem controle de RGB, e a atualização mostra "Ver no GitHub" em vez de instalar sozinha.
 
 ### iPhone
+
+<img src="docs/img/iphone.png" alt="Mark II no iPhone, aba Painel" width="280">
 
 Não há IPA para baixar, porque isso exige uma conta paga da Apple. Com um Apple ID gratuito dá para instalar pelo Xcode: abra `ios/MarkII.xcodeproj`, escolha o seu Apple ID em **Signing → Team**, ligue o Modo de Desenvolvedor no iPhone e rode. O app expira em 7 dias; rodar de novo pelo Xcode renova.
 
