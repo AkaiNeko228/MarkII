@@ -65,7 +65,13 @@ On the Mac:
 
 `mac.rs` lists every GPU `system_profiler` reports, so a Mac with two shows the Dedicada / Integrada / As duas switch. The memory voltage comes from the SMC key `VM0R`. macOS doesn't report timings: the panel shows the standard CL for the speed.
 
-Still to check on a real Mac: the two-GPU panel, `VM0R`, and the GPU and disk loads of the stress test.
+Checked on 2026-12-07 on a MacBookPro9,2 (13", Intel HD 4000, macOS 13.7), with the ignored tests `full_run` and `short_run`:
+- GPU stress runs through Metal on the HD 4000, with no errors.
+- Disk: the benchmark reads about 507 MB/s and writes about 493 MB/s; the stress load runs at about 478 MB/s. The temporary files are removed.
+- Memory: 7.4 GB tested, no errors.
+- `VM0R` doesn't exist on this model, so the memory voltage stays empty.
+
+Still to check: the two-GPU panel (needs a Mac with two GPUs) and the stress screens in the app, including the temperature cut-offs.
 
 ## 2. iPhone app
 

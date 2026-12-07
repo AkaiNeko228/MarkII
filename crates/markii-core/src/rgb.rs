@@ -480,11 +480,59 @@ pub fn openrgb_path() -> Option<PathBuf> {
 pub fn config_dir() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("Application Support"));
+    #[cfg(not(any(windows, target_os = "macos")))]
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
     base.unwrap_or_else(|| PathBuf::from(".")).join("com.akaineko.markii").join("openrgb")
+}
+
+/// Up to v0.9.3 the Mac kept the benchmark, stress records, logs and deck in
+/// ~/.config. Moves them next to config.json, never replacing a newer file.
+#[cfg(target_os = "macos")]
+pub fn migrate_old_dir() {
+    let Some(old) = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("com.akaineko.markii")) else { return };
+    if let Some(new) = config_dir().parent() {
+        move_missing(&old, new);
+    }
+}
+
+/// Moves every entry of `old` that `new` doesn't have, then removes `old` if empty.
+#[cfg(target_os = "macos")]
+fn move_missing(old: &std::path::Path, new: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(old) else { return };
+    if std::fs::create_dir_all(new).is_err() {
+        return;
+    }
+    for e in entries.flatten() {
+        let to = new.join(e.file_name());
+        if !to.exists() {
+            let _ = std::fs::rename(e.path(), to);
+        }
+    }
+    let _ = std::fs::remove_dir(old);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod migrate_tests {
+    #[test]
+    fn moves_only_what_is_missing() {
+        let root = std::env::temp_dir().join(format!("markii-migrate-{}", std::process::id()));
+        let (old, new) = (root.join("old"), root.join("new"));
+        std::fs::create_dir_all(old.join("stress")).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(old.join("deck.json"), "old deck").unwrap();
+        std::fs::write(old.join("benchmark.json"), "old").unwrap();
+        std::fs::write(new.join("benchmark.json"), "new").unwrap();
+        super::move_missing(&old, &new);
+        assert_eq!(std::fs::read_to_string(new.join("deck.json")).unwrap(), "old deck");
+        assert_eq!(std::fs::read_to_string(new.join("benchmark.json")).unwrap(), "new");
+        assert!(new.join("stress").is_dir());
+        assert!(old.join("benchmark.json").exists(), "a file that already exists stays where it was");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 fn quote(s: &str) -> String {

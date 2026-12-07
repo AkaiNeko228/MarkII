@@ -193,6 +193,8 @@ fn main() {
         let _ = vr::preview_png(std::path::Path::new(&out), &s);
         return;
     }
+    #[cfg(target_os = "macos")]
+    markii_core::rgb::migrate_old_dir();
     markii_core::log::init("app");
     markii_core::log::info(format!(
         "Mark II v{} iniciado · {} {}",
