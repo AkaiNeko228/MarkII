@@ -3,6 +3,8 @@
 
 mod bench_view;
 mod draw;
+#[cfg(windows)]
+mod overlay;
 mod panels;
 mod rgb_view;
 mod stress_view;
@@ -96,6 +98,8 @@ pub(crate) fn stop_helpers() {
     markii_core::stress::global().stop();
     markii_core::rgb::global().stop();
     vr::global().stop();
+    #[cfg(windows)]
+    overlay::global().stop();
     markii_core::remote::global().stop();
     // the tablet's virtual monitor only exists while Mark II shows it there
     let _ = markii_core::screen::detach();
@@ -216,6 +220,8 @@ fn main() {
     if cfg.lock().unwrap().vr_overlay {
         vr::global().start();
     }
+    #[cfg(windows)]
+    overlay::global().apply(&cfg.lock().unwrap());
     // left on by a crash or by Windows at boot: off until the tablet opens the Monitor tab
     std::thread::spawn(markii_core::screen::hide);
     if cfg.lock().unwrap().remote_enabled {
@@ -239,6 +245,8 @@ fn main() {
                 let p = pc.lock().unwrap().clone();
                 let sample = col.sample(&c, p.as_ref());
                 markii_core::stress::global().record(&sample.0);
+                #[cfg(windows)]
+                overlay::global().send(&sample.0);
                 let vr_on = vr::global().running();
                 let remote_on = markii_core::remote::global().running();
                 if vr_on || remote_on {

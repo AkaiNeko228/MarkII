@@ -72,6 +72,14 @@ pub fn timings(m: &RamModule, spd: Option<&Spd>, live: Option<&MemLive>) -> Opti
     Some(Timings { cl: cl(s.taa?)?, trcd: cyc(s.trcd?)?, trp: cyc(s.trp?)?, tras: cyc(s.tras?)?, trfc: s.trfc.and_then(cyc), from: "JEDEC".into() })
 }
 
+/// Voltage the module's PMIC is set to. Some PMICs can use two scales: when both readings are
+/// possible, the one closest to the active profile is it (1.1 V, the standard, without one).
+fn pmic(m: &RamModule, spd: Option<&Spd>, (lo, hi): (f64, f64)) -> Option<f64> {
+    let s = spd?;
+    let near = active_profile(m, s).map_or(1.1, |p| p.volts);
+    s.vdd.iter().copied().filter(|v| (lo..=hi).contains(v)).min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))
+}
+
 /// Memory voltage and where it comes from. Readings outside what the memory type can use
 /// (another rail, a wrong scale) are ignored. DDR5 makes its voltage on the module, so the
 /// board's sensor does not measure it: only used when nothing else is known.
@@ -87,7 +95,13 @@ pub fn voltage(m: &RamModule, spd: Option<&Spd>, dimms: &[Dimm], board: Option<f
     let board = board.map(|v| (v, "medida na placa-mãe".to_string()));
     let profile = spd.and_then(|s| active_profile(m, s)).map(|p| (p.volts, format!("perfil {}", p.name)));
     let bios = (m.mv > 0).then(|| (m.mv as f64 / 1000.0, "informada pela BIOS".to_string()));
-    let order = if m.kind == 34 { [dimm, profile, bios, board] } else { [dimm, board, profile, bios] };
+    let order = if m.kind == 34 {
+        // 1.1 V is what BIOSes report by default; any other value was set by someone
+        let (set, default) = if m.mv != 1100 { (bios, None) } else { (None, bios) };
+        vec![dimm, pmic(m, spd, (lo, hi)).map(|v| (v, "ajustada no pente".to_string())), set, profile, default, board]
+    } else {
+        vec![dimm, board, profile, bios]
+    };
     order.into_iter().flatten().find(|(v, _)| (lo..=hi).contains(v))
 }
 
@@ -226,6 +240,21 @@ mod timing_tests {
         let live = MemLive { cl: 32, trcd: 38, trp: 38, tras: 80, trfc: Some(512) };
         let t = timings(&m, Some(&spd()), Some(&live)).unwrap();
         assert_eq!((t.cl, t.trfc), (32, Some(512)));
+    }
+
+    #[test]
+    fn ddr5_voltage_is_the_one_set_not_the_profile() {
+        // 7800X3D with a 1.40 V EXPO kit running at 1.35 V: the PMIC byte is 220
+        let mut s = spd();
+        s.profiles[0].volts = 1.4;
+        s.vdd = vec![1.35, 1.9];
+        assert_eq!(voltage(&ddr5(6000, 1100), Some(&s), &[], None), Some((1.35, "ajustada no pente".into())));
+        // 1.40 V on the PMIC's other scale reads 1.10 V on the standard one
+        s.vdd = vec![1.1, 1.4];
+        assert_eq!(voltage(&ddr5(6000, 1100), Some(&s), &[], None).unwrap().0, 1.4);
+        // no PMIC: what the BIOS was set to beats the profile
+        s.vdd.clear();
+        assert_eq!(voltage(&ddr5(6000, 1350), Some(&s), &[], None), Some((1.35, "informada pela BIOS".into())));
     }
 
     #[test]

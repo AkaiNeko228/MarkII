@@ -21,6 +21,20 @@ pub struct Sample {
     pub pawnio: bool,
     #[serde(default)]
     pub hw: Vec<Hw>,
+    /// `None` while the FPS isn't being measured (overlay off, or no administrator).
+    #[serde(default)]
+    pub fps: Option<Vec<Fps>>,
+}
+
+/// Frames a program is presenting.
+#[derive(Deserialize, Clone, Copy, Debug, Default)]
+pub struct Fps {
+    pub pid: u32,
+    pub fps: f64,
+    /// 1% low of the last 10 s.
+    pub low: f64,
+    /// Mean frame time.
+    pub ms: f64,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -414,6 +428,10 @@ fn val(h: &Hw, kind: &str, names: &[&str]) -> Option<f64> {
     None
 }
 
+fn exact(h: &Hw, kind: &str, names: &[&str]) -> Option<f64> {
+    names.iter().find_map(|n| h.s.iter().find(|s| s.t == kind && s.n.eq_ignore_ascii_case(n)).and_then(|s| s.v))
+}
+
 /// Labels of the memory supply itself. Boards also list "DIMM Termination" (half of it),
 /// "DIMM I/O", "Integrated Memory Controller", "CPU VDDIO Memory"...: not the modules' voltage.
 fn is_dram_rail(label: &str) -> bool {
@@ -535,6 +553,7 @@ pub fn map(sm: &Sample) -> HwSnapshot {
                     MemProfile { name: p.n.clone(), volts: v("VDD"), tck: v("tCK"), taa: v("tAA"), trcd: v("tRCD"), trp: v("tRP"), tras: v("tRAS"), trfc: v("tRFC") }
                 })
                 .collect(),
+            vdd: by_type("MemoryPmic").filter(|p| p.id == h.id).flat_map(|p| p.s.iter().filter_map(|s| s.v)).collect(),
         });
     }
     snap.mem = by_type("MemoryController").next().and_then(|h| {
@@ -548,7 +567,9 @@ pub fn map(sm: &Sample) -> HwSnapshot {
         snap.gpus.push(Gpu {
             name: h.n.clone(),
             integrated: h.id.contains("integrated") || crate::brands::is_integrated(&h.n),
-            temp: val(h, "Temperature", &["GPU Core", "GPU"]),
+            // exact names: "GPU VR SoC", "GPU Hot Spot"... are other places, usually hotter
+            temp: exact(h, "Temperature", &["GPU Core", "GPU"]),
+            soc_temp: exact(h, "Temperature", &["GPU VR SoC", "GPU SoC"]),
             hotspot: val(h, "Temperature", &["GPU Hot Spot", "Hot Spot"]),
             mem_junction: val(h, "Temperature", &["GPU Memory Junction", "GPU Memory"]),
             vrm: val(h, "Temperature", &["GPU VR", "VRM", "GPU VRM"]),

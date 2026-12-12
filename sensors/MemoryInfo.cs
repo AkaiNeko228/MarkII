@@ -3,6 +3,7 @@
 //   "MemoryController"  timings in use, in clocks (AMD Zen registers, or Intel MCHBAR through
 //                       PawnIO's signed IntelMCHBAR module, which only maps the window to read)
 //   "MemoryProfile"     the XMP / EXPO profiles stored in each module (ns and volts)
+//   "MemoryPmic"        the voltage each DDR5 module is set to make (its power chip, the PMIC)
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Text;
@@ -46,7 +47,7 @@ sealed class MemoryInfo
                 try
                 {
                     var spd = new SPDDetector(bus, a).Accessor;
-                    if (spd is DDR5Accessor) Ddr5(spd);
+                    if (spd is DDR5Accessor) { Ddr5(spd); Pmic(bus, a, spd.Index); }
                     else if (spd is DDR4Accessor) Ddr4(spd);
                     spd?.At(0); // back to the first SPD page, where the BIOS expects it
                 }
@@ -236,6 +237,27 @@ sealed class MemoryInfo
             for (int i = 0; i < (expo ? 2 : 3); i++)
                 if ((on >> i & 1) != 0) Profile($"XMP {i + 1}", 704 + i * 64 + 1, 704 + i * 64 + 5, 704 + i * 64 + 13);
         }
+    }
+
+    /// DDR5 modules make their own voltage, so the board can't measure it. The PMIC answers at
+    /// the module's address - 8; register 0x21 is the VDD it is set to. Only reads: choosing
+    /// what its ADC measures would be a write, so the ADC is used just when it already shows VDD.
+    void Pmic(SMBusInterface bus, byte spdAddress, int index)
+    {
+        byte at = (byte)(spdAddress - 8);
+        int set = bus.i2c_smbus_read_byte_data(at, 0x21);
+        if (set is <= 0 or >= 0xFF) return;
+        // JEDEC: 7 bits, 5 mV steps from 0.8 V. Overclocking PMICs have a mode that uses all 8.
+        double jedec = 0.8 + (set >> 1) * 0.005, high = 0.8 + set * 0.005;
+        List<Reading> s = [new("Voltage", "VDD", jedec), new("Voltage", "VDD high", high)];
+        int adc = bus.i2c_smbus_read_byte_data(at, 0x30), raw = bus.i2c_smbus_read_byte_data(at, 0x31);
+        if (adc >= 0 && (adc & 0x80) != 0 && (adc >> 3 & 0xF) == 0 && raw is > 0 and < 0xFF)
+        {
+            double measured = raw * 0.015;
+            if (Math.Abs(measured - jedec) < 0.05) s.RemoveAt(1);
+            else if (Math.Abs(measured - high) < 0.05) s.RemoveAt(0);
+        }
+        _profiles.Add(new("MemoryPmic", "PMIC", $"/memory/dimm/{index}", s));
     }
 
     void Ddr4(SPDAccessor s)

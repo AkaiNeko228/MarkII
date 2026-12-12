@@ -41,6 +41,25 @@ var pc = new Computer
 pc.Open();
 var memory = new MemoryInfo(pc);
 
+// The overlay needs the FPS only while it is on. Mark II says so by keeping a named event
+// open: it carries no data, and it disappears by itself if Mark II ends.
+FpsMeter? fps = null;
+bool fpsTried = false;
+string? fpsSignal = pipe == null ? null : @"Local\" + Regex.Replace(pipe, "-[0-9]+$", "") + "-fps";
+void UpdateFps()
+{
+    bool want = fpsSignal != null && EventWaitHandleExists(fpsSignal);
+    if (want && !fpsTried) { fpsTried = true; fps = FpsMeter.Start(); }
+    if (!want && fpsTried) { fpsTried = false; fps?.Dispose(); fps = null; }
+}
+static bool EventWaitHandleExists(string name)
+{
+    if (!EventWaitHandleAcl.TryOpenExisting(name, System.Security.AccessControl.EventWaitHandleRights.Synchronize, out var h)) return false;
+    h.Dispose();
+    return true;
+}
+AppDomain.CurrentDomain.ProcessExit += (_, _) => fps?.Dispose();
+
 byte[] Sample()
 {
     memory.Update(pc);
@@ -71,6 +90,20 @@ byte[] Sample()
             w.WriteEndObject();
         }
         w.WriteEndArray();
+        if (fps != null)
+        {
+            w.WriteStartArray("fps");
+            foreach (var f in fps.Read())
+            {
+                w.WriteStartObject();
+                w.WriteNumber("pid", f.Pid);
+                w.WriteNumber("fps", Math.Round(f.Fps, 1));
+                w.WriteNumber("low", Math.Round(f.Low, 1));
+                w.WriteNumber("ms", Math.Round(f.Ms, 2));
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
         w.WriteEndObject();
     }
     ms.WriteByte((byte)'\n');
@@ -116,6 +149,7 @@ try
     while (client.IsConnected)
     {
         var started = Environment.TickCount64;
+        UpdateFps();
         client.Write(Sample());
         client.Flush();
         var left = interval - (int)(Environment.TickCount64 - started);
@@ -123,7 +157,7 @@ try
     }
 }
 catch (IOException) { }         // app closed the pipe
-finally { pc.Close(); }
+finally { fps?.Dispose(); fps = null; pc.Close(); }
 return 0;
 
 static class Watchdog

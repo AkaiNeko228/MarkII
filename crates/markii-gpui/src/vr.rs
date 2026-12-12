@@ -976,7 +976,7 @@ pub fn run_overlay() -> i32 {
 
 // ---------------------------------------------------------------- drawing
 
-fn load_font() -> Option<ab_glyph::FontVec> {
+pub(crate) fn load_font() -> Option<ab_glyph::FontVec> {
     let candidates: &[&str] = if cfg!(windows) {
         &["C:\\Windows\\Fonts\\bahnschrift.ttf", "C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf"]
     } else {

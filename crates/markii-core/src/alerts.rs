@@ -46,6 +46,14 @@ pub struct Config {
     pub deck_edit: bool,
     /// Extra monitor: the paired app shows the virtual monitor and its touches move the mouse. Off by default.
     pub monitor_enabled: bool,
+    /// FPS and sensors over the game (Windows). Off by default.
+    pub overlay_enabled: bool,
+    /// "sup-esq" | "sup-dir" | "inf-esq" | "inf-dir"
+    pub overlay_pos: String,
+    /// "pequeno" | "medio" | "grande"
+    pub overlay_size: String,
+    /// GPU, CPU and RAM too, not only the FPS.
+    pub overlay_full: bool,
 }
 
 impl Default for Config {
@@ -74,6 +82,10 @@ impl Default for Config {
             deck_enabled: false,
             deck_edit: false,
             monitor_enabled: false,
+            overlay_enabled: false,
+            overlay_pos: "sup-esq".into(),
+            overlay_size: "medio".into(),
+            overlay_full: true,
         }
     }
 }

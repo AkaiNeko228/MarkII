@@ -316,7 +316,16 @@ As duas versões leem o mesmo `%APPDATA%\com.akaineko.markii\config.json`.
 - Isso usa o módulo oficial `IntelMCHBAR` do PawnIO (LGPL-2.1), que só lê.
 - Testado num i7-9700. Nas outras gerações, se o valor lido não fizer sentido, o painel volta para o perfil XMP ou o padrão do pente.
 
+## v1.0.0
+
+- **FPS no jogo (overlay, Windows)**: FPS, 1% low, tempo de quadro, GPU, VRAM, CPU e RAM por cima do jogo. Ligue em Configurações → FPS no jogo e escolha o canto, o tamanho e o que mostrar. **Ctrl+Shift+F10** esconde e mostra.
+  - O Mark II não entra no processo do jogo: o FPS vem do próprio Windows, e o overlay é uma janela transparente por cima. Precisa dos sensores com administrador.
+  - Use o jogo em janela sem borda. Em tela cheia exclusiva o overlay pode não aparecer.
+- **Tensão da RAM DDR5**: o painel mostra a tensão ajustada em cada pente, lida do próprio pente, e não mais a do perfil XMP/EXPO.
+- **GPU integrada AMD**: a temperatura do SoC não aparece mais como se fosse a da GPU. Quando só ela existe, o painel avisa.
+- **Log**: inclui os sensores da GPU e da memória com os nomes, para comparar com outros programas.
+
 ## Próximos sprints
 
 - Sprint 3: histórico gravado em disco e gráficos de longo prazo
-- Sprint 4: modo compacto / overlay sempre no topo
+- Sprint 4: modo compacto sempre no topo

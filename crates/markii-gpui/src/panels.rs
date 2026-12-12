@@ -523,7 +523,7 @@ impl Dashboard {
             div().w(px(16.)).h(px(12.)).rounded(px(1.)).border_1().border_color(ca(col, 0.6)).bg(ca(col, 0.12 + fill_ as f32 * 0.35))
         };
         let half = chips.div_ceil(2);
-        let die_t = g.temp.map(|v| v as f64).or(if shared { t.cpu.package_temp } else { None });
+        let die_t = g.temp.map(|v| v as f64).or(if shared { g.soc_temp.or(t.cpu.package_temp) } else { None });
         let die_col = temp_col(die_t);
         let card = div()
             .flex()
@@ -595,9 +595,11 @@ impl Dashboard {
         let t1 = |v: Option<f64>| opt(v, |v| format!("{v:.0} °C"));
         // integrated GPU: same chip as the CPU (its temperature is the package's), no
         // hotspot / memory / VRM sensors and no memory of its own
-        let die = g.temp.map(|v| v as f64).or(if shared { t.cpu.package_temp } else { None });
+        let die = die_t;
         let die_note = if g.temp.is_some() {
             None
+        } else if shared && g.soc_temp.is_some() {
+            Some("do SoC, não só da GPU".to_string())
         } else if shared && die.is_some() {
             Some("mesmo chip do processador".to_string())
         } else {

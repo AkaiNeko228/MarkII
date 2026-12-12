@@ -351,6 +351,13 @@ GPU: {}
         if let Some(t) = t {
             let k = &t.cooling;
             h += &format!("Refrigeração: {} (modo {}, certeza {}) · {}\n", k.kind, cfg.cooling, k.confidence, k.reason);
+            // which sensor each number comes from, to check it against other programs
+            if let Some(s) = markii_core::lhm::global().latest() {
+                for g in s.hw.iter().filter(|g| g.t.starts_with("Gpu") || g.t.starts_with("Memory") && g.t != "Memory") {
+                    let v = g.s.iter().filter(|x| matches!(x.t.as_str(), "Temperature" | "Voltage" | "Power" | "Timing")).filter_map(|x| x.v.map(|v| format!("{} {} {v:.3}", x.t, x.n)));
+                    h += &format!("{} {}: {}\n", g.t, g.n, v.collect::<Vec<_>>().join(" · "));
+                }
+            }
             if !t.fans.is_empty() {
                 h += &format!("Ventoinhas: {}\n", t.fans.iter().map(|f| format!("{} {:.0} rpm", f.label, f.rpm)).collect::<Vec<_>>().join(" · "));
             }
@@ -1272,6 +1279,49 @@ GPU: {}
                         MUTED,
                     ))
                     })
+                    .when(cfg!(windows), |d| {
+                        let pick = |id: &'static str, name: &'static str, now: &str, options: &[(&'static str, &'static str)], set: fn(&mut Config, &str)| {
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.))
+                                .mt(px(4.))
+                                .child(div().w(px(70.)).text_size(px(12.)).text_color(c(MUTED)).child(name))
+                                .children(options.iter().map(|&(key, text)| {
+                                    let on = now == key;
+                                    div()
+                                        .id(SharedString::from(format!("{id}-{key}")))
+                                        .px(px(10.))
+                                        .py(px(4.))
+                                        .rounded(px(4.))
+                                        .border_1()
+                                        .border_color(c(if on { AMBER } else { LINE2 }))
+                                        .text_color(c(if on { AMBER } else { TEXT }))
+                                        .text_size(px(12.))
+                                        .cursor_pointer()
+                                        .hover(|st| st.bg(c(PANEL2)))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(s) = this.settings.as_mut() {
+                                                set(s, key);
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child(text)
+                                }))
+                        };
+                        d.child(h3("FPS no jogo (overlay)"))
+                            .child(toggle("t-overlay", "Mostrar o FPS e os sensores por cima do jogo", s.overlay_enabled, |s| s.overlay_enabled = !s.overlay_enabled))
+                            .when(s.overlay_enabled, |d| {
+                                d.child(pick("ov-full", "Mostrar", if s.overlay_full { "tudo" } else { "fps" }, &[("tudo", "FPS, GPU, CPU e RAM"), ("fps", "Só FPS")], |s, k| s.overlay_full = k == "tudo"))
+                                    .child(pick("ov-pos", "Canto", &s.overlay_pos, &[("sup-esq", "Cima esquerda"), ("sup-dir", "Cima direita"), ("inf-esq", "Baixo esquerda"), ("inf-dir", "Baixo direita")], |s, k| s.overlay_pos = k.into()))
+                                    .child(pick("ov-size", "Tamanho", &s.overlay_size, &[("pequeno", "Pequeno"), ("medio", "Médio"), ("grande", "Grande")], |s, k| s.overlay_size = k.into()))
+                            })
+                            .child(small(
+                                "Use o jogo em janela sem borda: em tela cheia exclusiva o overlay pode não aparecer. Ctrl+Shift+F10 esconde e mostra. O Mark II não entra no jogo: o FPS vem do próprio Windows e precisa dos sensores com administrador.",
+                                MUTED,
+                            ))
+                    })
                     .child(h3("Celular e óculos (app Android)"))
                     .child(toggle("t-remote", "Permitir o app Mark II na rede local (só leitura, com PIN)", s.remote_enabled, |s| s.remote_enabled = !s.remote_enabled))
                     .child(toggle("t-deck", "Permitir botões (stream deck): o app pareado aperta os botões que você definir aqui", s.deck_enabled, |s| s.deck_enabled = !s.deck_enabled))
@@ -1411,6 +1461,8 @@ GPU: {}
                                     } else {
                                         crate::vr::global().stop();
                                     }
+                                    #[cfg(windows)]
+                                    crate::overlay::global().apply(&c0);
                                     let remote = c0.remote_enabled;
                                     markii_core::remote::global().set_deck(c0.deck_enabled);
                                     markii_core::remote::global().set_deck_edit(c0.deck_edit);

@@ -62,6 +62,8 @@ pub struct Gpu {
     /// Part of the processor (Intel UHD/Iris, AMD APU).
     pub integrated: bool,
     pub temp: Option<f64>,
+    /// The chip around the graphics core (AMD): not the core's own temperature.
+    pub soc_temp: Option<f64>,
     pub hotspot: Option<f64>,
     pub mem_junction: Option<f64>,
     pub clock: Option<f64>,
@@ -129,6 +131,9 @@ pub struct Spd {
     pub temp: Option<f64>,
     /// XMP / EXPO profiles stored in the module.
     pub profiles: Vec<MemProfile>,
+    /// Voltage the module's PMIC is set to (DDR5). Two values when the chip doesn't say which
+    /// of its two scales it uses.
+    pub vdd: Vec<f64>,
 }
 
 /// An XMP / EXPO profile (times in ns).

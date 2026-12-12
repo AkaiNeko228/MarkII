@@ -80,6 +80,8 @@ pub struct GpuT {
     /// Part of the processor, sharing the system RAM.
     pub integrated: bool,
     pub temp: Option<u32>,
+    /// AMD: the chip around the graphics core, not the core itself.
+    pub soc_temp: Option<f64>,
     pub load: Option<u32>,
     pub mem_load: Option<u32>,
     pub vram_used: Option<u64>,
@@ -199,6 +201,7 @@ fn merge_gpu(mut g: GpuT, s: Option<&hw::Gpu>) -> GpuT {
             ..Default::default()
         };
     }
+    g.soc_temp = s.soc_temp;
     g.hotspot = s.hotspot;
     g.mem_temp = s.mem_junction;
     g.vrm_temp = s.vrm;
