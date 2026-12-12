@@ -295,6 +295,6 @@ impl Reader {
         if let Some(b) = board {
             hw.push(b);
         }
-        Sample { pawnio: true, hw }
+        Sample { pawnio: true, hw, fps: None }
     }
 }

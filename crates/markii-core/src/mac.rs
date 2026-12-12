@@ -245,7 +245,7 @@ impl Reader {
             }
         }
         hw.insert(0, cpu);
-        Sample { pawnio: true, hw }
+        Sample { pawnio: true, hw, fps: None }
     }
 }
 
